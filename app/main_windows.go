@@ -30,7 +30,8 @@ var version = "dev"
 func bootFiles() host.Files {
 	loader, _ := bundle.ReadFile("assets/omarchy-setup.efi")
 	config, _ := bundle.ReadFile("assets/omarchy-setup.cfg")
-	return host.Files{Loader: loader, Config: config}
+	splash, _ := bundle.ReadFile("assets/splash.script")
+	return host.Files{Loader: loader, Config: config, Splash: splash}
 }
 
 func main() {
@@ -40,9 +41,17 @@ func main() {
 	restart := flag.Bool("restart", false, "restart into the prepared install")
 	resume := flag.Bool("resume", false, "carry on after a restart")
 	undo := flag.Bool("undo", false, "take back what the installer prepared")
+	remove := flag.Bool("remove", false, "delete the installed Omarchy and everything in it, and give its space to Windows")
 	flag.Parse()
 	if *restart {
 		if err := host.Restart(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *remove {
+		if err := host.Remove(context.Background(), func(name string, f float64) { fmt.Printf("%s %d%%\n", name, int(f*100)) }); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -98,7 +107,7 @@ func command(inspect, fetch bool, stage int64, undo bool) error {
 	if err := host.Unlock(ctx, say); err != nil {
 		return err
 	}
-	return host.Stage(ctx, iso, path, stage*layout.GiB, bootFiles(), say)
+	return host.Stage(ctx, iso, path, stage*layout.GiB, bootFiles(), "en", say)
 }
 
 // app is the state behind the window. The page asks; events tell it the rest.
@@ -173,6 +182,9 @@ func (a *app) inspect() {
 		if pending != nil {
 			reply["pending"] = map[string]any{"ready": pending.Ready, "resume": resume,
 				"installed": !host.Empty(r.Partitions, pending.OmarchyStart, pending.OmarchyEnd)}
+		}
+		if found, err := host.FindOmarchy(r); err == nil && found != nil {
+			reply["omarchy"] = found
 		}
 		a.emit("report", reply)
 	}()
@@ -255,7 +267,7 @@ func (a *app) image() (release.ISO, string, error) {
 	}
 }
 
-func (a *app) install(gib int64) {
+func (a *app) install(gib int64, language string) {
 	a.job("install", func(ctx context.Context) error {
 		// Keep the PC awake. The setting belongs to the thread that asks.
 		runtime.LockOSThread()
@@ -270,7 +282,7 @@ func (a *app) install(gib int64) {
 		if err != nil {
 			return err
 		}
-		return host.Stage(ctx, iso, path, gib*layout.GiB, bootFiles(), a.progress)
+		return host.Stage(ctx, iso, path, gib*layout.GiB, bootFiles(), language, a.progress)
 	})
 }
 
@@ -312,6 +324,9 @@ func window(resume bool) {
 	bind("goPause", a.pause)
 	bind("goInstall", a.install)
 	bind("goUndo", func() { a.job("undo", host.Undo) })
+	bind("goRemove", func() {
+		a.job("remove", func(ctx context.Context) error { return host.Remove(ctx, a.progress) })
+	})
 	bind("goRestart", func() { a.job("restart", host.Restart) })
 	go host.ForgetLogon(context.Background())
 	page, err := bundle.ReadFile("ui/index.html")

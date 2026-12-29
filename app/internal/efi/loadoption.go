@@ -18,7 +18,8 @@ type Partition struct {
 	UniqueGUID string
 }
 
-func wide(s string) []byte {
+// Wide is text the way firmware stores it: UTF-16 with a zero at the end.
+func Wide(s string) []byte {
 	var b bytes.Buffer
 	binary.Write(&b, binary.LittleEndian, append(utf16.Encode([]rune(s)), 0))
 	return b.Bytes()
@@ -53,13 +54,13 @@ func LoadOption(description string, p Partition, file string) ([]byte, error) {
 	binary.Write(&disk, binary.LittleEndian, p.SizeLBA)
 	disk.Write(guid)
 	disk.Write([]byte{2, 2}) // GPT, identified by GUID
-	path := append(node(4, 1, disk.Bytes()), node(4, 4, wide(file))...)
+	path := append(node(4, 1, disk.Bytes()), node(4, 4, Wide(file))...)
 	path = append(path, 0x7f, 0xff, 4, 0)
 
 	var out bytes.Buffer
 	binary.Write(&out, binary.LittleEndian, uint32(1)) // active
 	binary.Write(&out, binary.LittleEndian, uint16(len(path)))
-	out.Write(wide(description))
+	out.Write(Wide(description))
 	out.Write(path)
 	return out.Bytes(), nil
 }

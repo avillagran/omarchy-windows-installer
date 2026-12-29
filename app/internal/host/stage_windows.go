@@ -28,12 +28,6 @@ const (
 	stagingLabel = "cidata"
 )
 
-// Files are the boot files built into this program.
-type Files struct {
-	Loader []byte // first-stage GRUB
-	Config []byte // omarchy-setup.cfg
-}
-
 // Journal records each change before the next one is made, so that any of
 // them can be undone later, by another run of the program too.
 type Journal struct {
@@ -97,14 +91,14 @@ type Step func(name string, fraction float64)
 
 // Stage makes room, puts the verified ISO on its own partition, and sets the
 // next start to boot it. If anything fails it puts everything back.
-func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, files Files, step Step) (err error) {
+func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, files Files, language string, step Step) (err error) {
 	if len(files.Loader) == 0 || len(files.Config) == 0 {
 		return errors.New("this build has no boot files")
 	}
 	if old, err := Pending(); err != nil || old != nil {
 		return errors.Join(errors.New("an earlier setup has to be undone first"), err)
 	}
-	step("space", 0)
+	step("look", 0)
 	r, err := Inspect(ctx)
 	if err != nil {
 		return err
@@ -149,18 +143,23 @@ func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, fil
 		if err := j.save(); err != nil {
 			return err
 		}
-		if _, err := powershell(ctx, fmt.Sprintf(
-			"Get-Partition -DiskNumber %d | Where-Object Guid -eq '%s' | Resize-Partition -Size %d", j.Disk, j.WindowsGUID, plan.WindowsSize)); err != nil {
+		stop := watchShrink(plan.WindowsSize, step)
+		_, err := powershell(ctx, fmt.Sprintf(
+			"Get-Partition -DiskNumber %d | Where-Object Guid -eq '%s' | Resize-Partition -Size %d", j.Disk, j.WindowsGUID, plan.WindowsSize))
+		stop()
+		if err != nil {
 			return fmt.Errorf("making room: %w", err)
 		}
+		step("shrink", 1)
 	}
-	step("space", 0.6)
+	step("part", 0)
 	raw, err := powershell(ctx, fmt.Sprintf(`
 $p = New-Partition -DiskNumber %d -Offset %d -Size %d -GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
 "$($p.Guid)"`, j.Disk, plan.StagingStart, plan.StagingSize))
 	if err != nil {
 		return fmt.Errorf("creating the setup partition: %w", err)
 	}
+	step("part", 0.3)
 	j.StagingGUID = string(raw)
 	if err := j.save(); err != nil {
 		return err
@@ -174,6 +173,7 @@ $v = $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel '%s' -Confirm:$fals
 	if err != nil {
 		return fmt.Errorf("formatting the setup partition: %w", err)
 	}
+	step("part", 0.6)
 	volume := string(raw)
 	if !strings.HasPrefix(volume, `\\?\Volume{`) {
 		return fmt.Errorf("unexpected volume name %q", volume)
@@ -186,12 +186,19 @@ $v = $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel '%s' -Confirm:$fals
 	if !Empty(after.Partitions, plan.OmarchyStart, plan.OmarchyEnd) {
 		return errors.New("the space planned for Omarchy is not empty")
 	}
+	step("part", 1)
 
 	if err := copyChecked(ctx, path, volume+"omarchy.iso", iso, step); err != nil {
 		return fmt.Errorf("copying Omarchy: %w", err)
 	}
-	for name, data := range map[string][]byte{"omarchy-setup.cfg": files.Config, "user_configuration.json": answers,
-		"user_credentials.json": credentials, "defer-provisioning": nil} {
+	image, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	beside := splash(image, files, language)
+	image.Close()
+	beside["user_configuration.json"], beside["user_credentials.json"], beside["defer-provisioning"] = answers, credentials, nil
+	for name, data := range beside {
 		if err := writeFile(volume+name, data); err != nil {
 			return err
 		}
@@ -300,6 +307,12 @@ func copyChecked(ctx context.Context, from, to string, iso release.ISO, step Ste
 				return werr
 			}
 			done += int64(n)
+			// Let the disk keep up, or the bar would end long before the copy does.
+			if file, ok := w.(*os.File); ok && done%(128<<20) == 0 {
+				if err := file.Sync(); err != nil {
+					return err
+				}
+			}
 			step(name, float64(done)/float64(iso.Size))
 			if err == io.EOF {
 				return nil

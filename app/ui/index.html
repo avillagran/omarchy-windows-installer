@@ -114,6 +114,7 @@ html,body{margin:0;padding:0;background:transparent}
 .act{display:flex;gap:10px}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 16px;border:0;background:var(--fill2);color:var(--tx);white-space:nowrap;transition:filter .12s,opacity .15s}
+.btn.bad{background:#f7768e;color:#1a0b0f;font-weight:600}
 .btn.pri{background:var(--ac);color:var(--ink);font-weight:600}
 .btn:hover:not(:disabled){filter:brightness(1.1)}
 .btn:active:not(:disabled){filter:brightness(.93)}
@@ -280,7 +281,12 @@ html,body{height:100%;overflow:hidden;background:#1a1b26}
         <section class="view" data-v="unfinished" hidden><h2 class="lead" data-t="unfinished"></h2><p class="say small" data-t="unfinishedText"></p>
           <div class="act"><button type="button" class="btn pri" data-go="undo" data-t="undo"></button></div></section>
         <section class="view" data-v="installed" hidden><h2 class="lead" data-t="installed"></h2><p class="say small" data-t="installedText"></p>
-          <div class="act"><button type="button" class="btn pri" data-go="undo" data-t="reclaim"></button></div></section>
+          <div class="act"><button type="button" class="btn js-drop" data-go="drop" data-t="drop"></button><button type="button" class="btn pri" data-go="undo" data-t="reclaim"></button></div></section>
+        <section class="view" data-v="present" hidden><h2 class="lead" data-t="installed"></h2><p class="say small js-present"></p>
+          <div class="act"><button type="button" class="btn" data-go="drop" data-t="drop"></button></div></section>
+        <section class="view" data-v="drop" hidden><h2 class="lead" data-t="dropTitle"></h2><p class="say small js-drops"></p>
+          <label class="chk"><input type="checkbox" class="js-sure"><i aria-hidden="true"></i><span data-t="sure"></span></label>
+          <div class="act"><button type="button" class="btn" data-go="again" data-t="cancel"></button><button type="button" class="btn bad js-remove" data-go="remove" data-t="dropGo" disabled></button></div></section>
         <section class="view" data-v="reclaimed" hidden><h2 class="lead" data-t="reclaimed"></h2><p class="say small" data-t="reclaimedText"></p></section>
         <section class="view" data-v="failed" hidden><h2 class="lead js-failed"></h2><p class="say small js-failtext"></p><pre class="err"></pre>
           <div class="act"><button type="button" class="btn pri" data-go="again" data-t="again"></button></div></section>
@@ -330,16 +336,19 @@ const EN={
   keep:'Keep this PC on and plugged in.',readyTitle:'Ready to install',r1:'Save your work and restart.',r2:'Omarchy installs by itself, then restarts once more.',r3:'Create your user and password. Windows stays in the start menu.',
   restart:'Restart and install',undo:'Undo',unfinished:'An earlier setup was not finished',unfinishedText:'Undo it to give Windows its space back, then start again.',
   installed:'Omarchy is installed',installedText:'The installer’s own partition is no longer needed. Windows can have that space back.',reclaim:'Give the space back to Windows',
+  present:'It has {n} GB next to Windows. Pick Omarchy or Windows in the start menu when the PC turns on.',drop:'Remove Omarchy…',dropTitle:'Remove Omarchy?',
+  drops:'This deletes Omarchy and everything saved in it, and gives {n} GB back to Windows. It can’t be undone. Your Windows files stay as they are.',
+  sure:'Delete Omarchy and all its files.',cancel:'Cancel',dropGo:'Remove Omarchy',
   reclaimed:'All done',reclaimedText:'Windows has the space back. You can close this window.',
   downloading:'Downloading Omarchy',paused:'Download paused',verifying:'Verifying signature…',pause:'Pause',resume:'Resume',
   termsLock:'This turns off BitLocker, makes Windows smaller and leaves the freed space to Omarchy. You choose your user and disk password when Omarchy starts for the first time.',
   fwTitle:'One switch is left',f1:'Restart. The PC opens its own settings.',f1key:'Restart and keep tapping {n} until the PC’s settings open.',f2:'Under Security or Boot, set Secure Boot to Disabled.',f3:'Press F10 to save and exit. Omarchy installs by itself.',
   photo:'Tip: take a photo of these steps with your phone before you restart.',
   fwWhy:'Secure Boot can only be changed there. If the settings don’t open, turn the PC on tapping {n}. Leave everything else as it is.',fwGo:'Restart',stillOn:'Secure Boot is still on',soon:'Restarting in {n} s',stop:'Not now',
-  ph:{unlock:'Turning off BitLocker…',wait:'Waiting for the download…',space:'Making room…',copy:'Copying Omarchy…',check:'Checking the copy…',boot:'Setting up the restart…',ready:'Ready',undo:'Putting everything back…'},
+  ph:{unlock:'Turning off BitLocker…',wait:'Waiting for the download…',look:'Making room…',shrink:'Resizing the disk…',part:'Making room…',copy:'Copying Omarchy…',check:'Checking the copy…',boot:'Setting up the restart…',ready:'Ready',undo:'Putting everything back…',remove:'Removing Omarchy…'},
   busy:{undo:'Putting everything back…',restart:'Restarting…'},
-  fail:{inspect:'This PC could not be read',release:'Omarchy could not be found online',download:'The download did not finish',install:'Omarchy could not be prepared',undo:'Not everything could be put back',restart:'Windows did not restart'},
-  failtext:{install:'Windows is as it was before.',release:'Check the internet connection and try again.',download:'It continues from where it stopped.'},
+  fail:{inspect:'This PC could not be read',release:'Omarchy could not be found online',download:'The download did not finish',install:'Omarchy could not be prepared',undo:'Not everything could be put back',restart:'Windows did not restart',remove:'Omarchy was not fully removed'},
+  failtext:{install:'Windows is as it was before.',remove:'Windows and its files are fine. Check again to finish.',release:'Check the internet connection and try again.',download:'It continues from where it stopped.'},
   why:{arch:['This PC has an ARM processor','This installer is for Intel and AMD PCs.'],uefi:['Windows starts in legacy mode','Omarchy needs UEFI and a GPT disk to install next to Windows.'],
     dynamic:['The disk is a dynamic disk','Omarchy can’t share it safely.'],disks:['This PC has more than one internal disk','This version only installs on PCs with one.'],
     raid:['The disk is in RAID mode','Linux can’t see it. Change storage to AHCI or NVMe in the firmware settings; Windows needs preparing for that first.'],
@@ -356,16 +365,19 @@ const ES={
   keep:'Mantén el PC encendido y enchufado.',readyTitle:'Todo listo para instalar',r1:'Guarda tu trabajo y reinicia.',r2:'Omarchy se instala solo y reinicia una vez más.',r3:'Crea tu usuario y contraseña. Windows queda en el menú de inicio.',
   restart:'Reiniciar e instalar',undo:'Deshacer',unfinished:'Quedó una preparación sin terminar',unfinishedText:'Deshazla para devolverle el espacio a Windows y empieza de nuevo.',
   installed:'Omarchy está instalado',installedText:'La partición del instalador ya no hace falta. Windows puede recuperar ese espacio.',reclaim:'Devolver el espacio a Windows',
+  present:'Ocupa {n} GB junto a Windows. Elige Omarchy o Windows en el menú de inicio al encender el PC.',drop:'Desinstalar Omarchy…',dropTitle:'¿Desinstalar Omarchy?',
+  drops:'Esto borra Omarchy y todo lo guardado en él, y le devuelve {n} GB a Windows. No se puede deshacer. Tus archivos de Windows quedan como están.',
+  sure:'Borrar Omarchy y todos sus archivos.',cancel:'Cancelar',dropGo:'Desinstalar Omarchy',
   reclaimed:'Todo listo',reclaimedText:'Windows recuperó ese espacio. Ya puedes cerrar esta ventana.',
   downloading:'Descargando Omarchy',paused:'Descarga en pausa',verifying:'Verificando la firma…',pause:'Pausar',resume:'Seguir',
   termsLock:'Esto desactiva BitLocker, achica Windows y deja el espacio liberado para Omarchy. Eliges tu usuario y la contraseña del disco cuando Omarchy arranque por primera vez.',
   fwTitle:'Falta un interruptor',f1:'Reinicia. El PC abre su propia configuración.',f1key:'Reinicia y presiona {n} varias veces hasta que se abra la configuración.',f2:'En Security o Boot, deja Secure Boot en Disabled.',f3:'Presiona F10 para guardar y salir. Omarchy se instala solo.',
   photo:'Tip: sácale una foto a estos pasos con tu teléfono antes de reiniciar.',
   fwWhy:'Secure Boot solo se cambia ahí. Si no se abre, enciende el PC presionando {n}. No cambies nada más.',fwGo:'Reiniciar',stillOn:'Secure Boot sigue activado',soon:'Reiniciando en {n} s',stop:'Ahora no',
-  ph:{unlock:'Desactivando BitLocker…',wait:'Esperando la descarga…',space:'Haciendo espacio…',copy:'Copiando Omarchy…',check:'Comprobando la copia…',boot:'Preparando el reinicio…',ready:'Listo',undo:'Dejando todo como estaba…'},
+  ph:{unlock:'Desactivando BitLocker…',wait:'Esperando la descarga…',look:'Haciendo espacio…',shrink:'Redimensionando el disco…',part:'Haciendo espacio…',copy:'Copiando Omarchy…',check:'Comprobando la copia…',boot:'Preparando el reinicio…',ready:'Listo',undo:'Dejando todo como estaba…',remove:'Desinstalando Omarchy…'},
   busy:{undo:'Dejando todo como estaba…',restart:'Reiniciando…'},
-  fail:{inspect:'No se pudo revisar este PC',release:'No se encontró Omarchy en línea',download:'La descarga no terminó',install:'No se pudo preparar Omarchy',undo:'No se pudo deshacer todo',restart:'Windows no se reinició'},
-  failtext:{install:'Windows quedó como estaba.',release:'Revisa la conexión a internet e inténtalo de nuevo.',download:'Sigue desde donde quedó.'},
+  fail:{inspect:'No se pudo revisar este PC',release:'No se encontró Omarchy en línea',download:'La descarga no terminó',install:'No se pudo preparar Omarchy',undo:'No se pudo deshacer todo',restart:'Windows no se reinició',remove:'Omarchy no se desinstaló del todo'},
+  failtext:{install:'Windows quedó como estaba.',remove:'Windows y tus archivos están bien. Revisa de nuevo para terminar.',release:'Revisa la conexión a internet e inténtalo de nuevo.',download:'Sigue desde donde quedó.'},
   why:{arch:['Este PC tiene un procesador ARM','Este instalador es para PC Intel y AMD.'],uefi:['Windows arranca en modo antiguo','Omarchy necesita UEFI y un disco GPT para instalarse junto a Windows.'],
     dynamic:['El disco es dinámico','Omarchy no puede compartirlo de forma segura.'],disks:['Este PC tiene más de un disco interno','Esta versión solo instala en equipos con uno.'],
     raid:['El disco está en modo RAID','Linux no puede verlo. Cambia el almacenamiento a AHCI o NVMe en el firmware; antes hay que preparar Windows.'],
@@ -482,16 +494,16 @@ $('.dots').innerHTML=KEYS.map(k=>`<button type="button" data-th="${k}" title="${
 marks.push(new Mark($('.mark'),5));
 
 /* ---------- state ---------- */
-const STEP={wait:0,blocked:0,check:0,unfinished:0,installed:4,reclaimed:4,split:1,install:2,failed:2,restart:3};
-const PART={unlock:[0,1],wait:[0,0],space:[0,.08],copy:[.08,.6],check:[.6,.96],boot:[.96,1],ready:[1,1],undo:[0,0]};
+const STEP={wait:0,blocked:0,check:0,unfinished:0,installed:4,present:4,drop:4,reclaimed:4,split:1,install:2,failed:2,restart:3};
+const PART={unlock:[0,1],wait:[0,0],look:[0,.04],part:[.04,.08],copy:[.08,.6],check:[.6,.96],boot:[.96,1],ready:[1,1],undo:[0,0],remove:[0,1]};
 const locked=()=>R&&R.pc.bitlocker.status!==0;
 let lock=false,tick=0,R=null,total=1,used=0,min=0,max=0;
 const gb=n=>Math.floor(n/GiB);
 function fill(b,k,hd){[...b.children].forEach((c,i)=>{const n=i<k?(i===hd?'on hd':hd>=0&&i>=hd-3?'on t'+(hd-i):'on'):'';if(c.className!==n)c.className=n})}
-function show(v){
+function show(v,at=STEP[v]){
   S.view=v;win.classList.toggle('compact-mark',v!=='wait'&&v!=='check');
   $$('.view').forEach(e=>{e.hidden=e.dataset.v!==v});
-  $$('.st').forEach((b,i)=>{b.classList.toggle('done',i<STEP[v]);b.classList.toggle('cur',i===STEP[v])});
+  $$('.st').forEach((b,i)=>{b.classList.toggle('done',i<at);b.classList.toggle('cur',i===at)});
   marks[0].sig='';
 }
 function disk(){
@@ -509,10 +521,11 @@ function dl(){
 }
 function setOm(v){S.om=Math.max(min,Math.min(max,Math.round(v)||min));disk()}
 function progress(step,value){
-  // With BitLocker on, decrypting is the first half of the bar.
-  const a=PART[step]||[0,0],q=a[0]+(a[1]-a[0])*value,p=!lock||step==='undo'?q:step==='unlock'?q/2:.5+q/2,k=Math.round(p*NB);
+  // With BitLocker on, decrypting is the first half of the bar. Resizing the disk has the bar for itself.
+  const a=PART[step]||[0,0],q=a[0]+(a[1]-a[0])*value,p=step==='shrink'?value:!lock||step==='undo'||step==='remove'?q:step==='unlock'?q/2:.5+q/2,k=Math.round(p*NB);
   say('.js-ph',L.ph[step]||'');say('.js-eta',Math.floor(p*100)+'%');
   const b=$('.js-inb');fill(b,k,k-1);b.setAttribute('aria-valuenow',Math.floor(p*100));
+  b.hidden=$('.js-eta').hidden=step==='wait'; // the download has its own bar, at the bottom
 }
 function wait(text){say('.spin',text);show('wait')}
 /* The last step. Only the firmware can turn Secure Boot off, so with it on the
@@ -541,6 +554,8 @@ const EV={
     S.om=Math.max(min,Math.min(max,S.om||Math.round((total-used)/2)));
     say('.js-ver',r.iso.version+' · stable');say('.js-model',r.pc.model);say('.js-cfree',put(L.cfree,gb(r.pc.c.free)));
     dl();
+    if(r.omarchy&&!r.pending){say('.js-present',put(L.present,gb(r.omarchy.size)));return show('present')}
+    $('.js-drop').hidden=!r.omarchy;
     if(r.pending)return r.pending.installed?show('installed'):r.pending.ready?finale():show('unfinished');
     if(r.blockers.length){why(r);show('blocked')}else show('check');
     if(r.blockers.every(b=>b==='battery')&&DL.st==='idle'){DL.st='run';dl();api.goDownload()}
@@ -553,24 +568,28 @@ const EV={
   downloaded(){DL.st='done';DL.p=1;dl()},
   done({job}){
     if(job==='install'){DL.st='done';dl();finale()}
+    else if(job==='remove')GO.fresh();
     else if(job==='undo'&&R&&R.pending&&R.pending.installed)show('reclaimed');
     else if(job==='undo'){location.hash='';DL.st='idle';DL.p=0;S.ack=false;$('.js-ack').checked=false;wait(L.looking);api.goInspect()}
   },
   failed({during,error,restored}){
     if(during==='download'||during==='install'&&DL.st!=='done')DL.st='idle';
-    say('.js-failed',L.fail[during]);say('.js-failtext',restored===false?L.unfinishedText:L.failtext[during]||'');say('.err',error);dl();show('failed');
+    say('.js-failed',L.fail[during]);say('.js-failtext',restored===false&&during!=='remove'?L.unfinishedText:L.failtext[during]||'');say('.err',error);dl();show('failed');
   }
 };
 window.on=(event,data)=>EV[event](data);
 const GO={
   split(){say('.js-terms',locked()?L.termsLock:L.terms);show('split');disk()},again(){wait(L.looking);api.goInspect()},
   install(){
-    lock=locked();progress(lock?'unlock':DL.st==='done'?'space':'wait',0);show('install');
+    lock=locked();progress(lock?'unlock':DL.st==='done'?'look':'wait',0);show('install');
     if(DL.st==='paused'){DL.st='run';api.goDownload()}
-    dl();api.goInstall(S.om);
+    dl();api.goInstall(S.om,es?'es':'en');
   },
   restart(){clearInterval(tick);wait(L.busy.restart);api.goRestart()},stay(){R.pending.resume=false;finale()},
   undo(){wait(L.busy.undo);api.goUndo()},
+  drop(){$('.js-sure').checked=false;$('.js-remove').disabled=true;say('.js-drops',put(L.drops,gb(R.omarchy.size)));show('drop')},
+  remove(){progress('remove',0);show('install',STEP.drop);api.goRemove()},
+  fresh(){DL.st='idle';DL.p=0;S.ack=false;S.om=0;$('.js-ack').checked=false;GO.again()},
   pause(){if(DL.st==='run'){DL.st='paused';dl();api.goPause()}else if(DL.st==='paused'){DL.st='run';dl();api.goDownload()}}
 };
 root.addEventListener('click',e=>{
@@ -581,6 +600,7 @@ root.addEventListener('click',e=>{
 root.addEventListener('input',e=>{
   const t=e.target;
   if(t.matches('.js-ack')){S.ack=t.checked;disk()}
+  else if(t.matches('.js-sure'))$('.js-remove').disabled=!t.checked;
   else if(t.matches('.num')){t.value=t.value.replace(/\D/g,'');if(+t.value>=min&&+t.value<=max)setOm(+t.value)}
 });
 root.addEventListener('focusout',e=>{if(e.target.matches('.num')){setOm(+e.target.value||S.om);e.target.value=S.om}});
@@ -601,17 +621,18 @@ addEventListener('resize',()=>marks[0].fit());
 
 /* Opened in a plain browser there is no Windows behind the page: play a PC. */
 function pretend(){
-  const q=new URLSearchParams(location.search),later=(f,t)=>setTimeout(f,t);
+  let gone=false;const q=new URLSearchParams(location.search),later=(f,t)=>setTimeout(f,t);
   const run=(step,ms,then)=>{let i=0;const t=setInterval(()=>{on('progress',{step,value:Math.min(1,++i/20)});if(i>=20){clearInterval(t);then()}},ms/20)};
   return{
     goInspect(){later(()=>on('report',{opensSettings:!q.has('key'),iso:{version:'4.6.3',size:6451640320},min:40*GiB,max:380*GiB,blockers:(q.get('block')||'').split(',').filter(Boolean),
-      pending:q.get('pending')?{ready:q.get('pending')==='ready',installed:q.get('pending')==='installed',resume:q.has('resume')}:undefined,
+      pending:q.get('pending')?{ready:q.get('pending')==='ready',installed:q.get('pending')==='installed',resume:q.has('resume')}:undefined,omarchy:q.has('om')&&!gone?{size:90*GiB}:undefined,
       pc:{model:'Dell Inc. XPS 13',secureBoot:q.has('sb'),bitlocker:{status:q.has('bl')?1:0},c:{start:0,next:476*GiB,size:475*GiB,free:412*GiB}}}),300)},
     goDownload(){run('download',2000,()=>run('verify',800,()=>on('downloaded')))},goPause(){},
     goInstall(){
-      const rest=()=>run('space',600,()=>run('copy',1500,()=>run('check',1000,()=>run('boot',300,()=>on('done',{job:'install'})))));
+      const rest=()=>run('look',500,()=>run('shrink',4000,()=>run('part',600,()=>run('copy',1500,()=>run('check',1000,()=>run('boot',300,()=>on('done',{job:'install'})))))));
       if(q.has('bl'))run('unlock',2000,rest);else rest();
     },
+    goRemove(){run('remove',3000,()=>{gone=true;on('done',{job:'remove'})})},
     goUndo(){later(()=>on('done',{job:'undo'}),800)},goRestart(){}
   };
 }

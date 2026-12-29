@@ -13,7 +13,13 @@ This is not a virtual machine or a trial mode. Omarchy ends up on its own encryp
 
 If a step fails, the program puts everything back. Only the next start is redirected (`BootNext`); the boot order is not touched, so Windows stays the default until Omarchy is installed.
 
-Opening the program again after the install offers to give the setup partition's space back to `C:`.
+While the installer loads, the screen says so: first in plain text, then with the ISO's own splash. An ISO that starts in a way this program does not recognise boots exactly as it was shipped, without that message.
+
+Opening the program again after the install offers to give the setup partition's space back to `C:`, or to remove Omarchy.
+
+## Removing Omarchy
+
+The program finds Omarchy by the names its installer gives the partitions, `OMARCHY_EFI` and `OMARCHY_ROOT`. It takes Omarchy out of the start list once it is sure Windows is in it, deletes those two partitions, and grows `C:` back into the space. It offers nothing if there are two installs, or if anything it does not know sits between `C:` and Omarchy. Everything saved in Omarchy is lost.
 
 ## Requirements
 
@@ -32,7 +38,7 @@ Needs Podman. The GRUB image in `app/assets` comes from `boot/build-grub.sh`.
 
 The result is `dist/Omarchy Installer.exe`. It is not signed, so SmartScreen warns the first time.
 
-`dist/omarchy-installer-cli.exe` is the same program for a terminal: `--inspect` and `--download` leave the disk layout alone, `--stage <GiB>` prepares the disk (BitLocker included), `--restart` starts the install, and `--undo` takes the preparation back. Undo does not turn BitLocker on again.
+`dist/omarchy-installer-cli.exe` is the same program for a terminal: `--inspect` and `--download` leave the disk layout alone, `--stage <GiB>` prepares the disk (BitLocker included), `--restart` starts the install, `--undo` takes the preparation back, and `--remove` deletes an installed Omarchy without asking. Undo does not turn BitLocker on again.
 
 ## Layout
 
