@@ -2,6 +2,8 @@
 
 A Windows program that installs [Omarchy](https://omarchy.org) next to Windows, without a USB stick. It downloads the official ISO, makes room on the disk, and restarts into the unmodified Omarchy installer, which finishes by itself.
 
+**[Download the latest release](https://github.com/avillagran/omarchy-windows-installer/releases/latest)** and back up your files first. The program is not signed, so Windows SmartScreen warns the first time.
+
 This is not a virtual machine or a trial mode. Omarchy ends up on its own encrypted partition, and Windows stays in the start menu.
 
 ## What it does
@@ -36,7 +38,7 @@ Needs Podman. The GRUB image in `app/assets` comes from `boot/build-grub.sh`.
 ./build.sh
 ```
 
-The result is `dist/Omarchy Installer.exe`. It is not signed, so SmartScreen warns the first time.
+The result is `dist/Omarchy Installer.exe`.
 
 `dist/omarchy-installer-cli.exe` is the same program for a terminal: `--inspect` and `--download` leave the disk layout alone, `--stage <GiB>` prepares the disk (BitLocker included), `--restart` starts the install, `--undo` takes the preparation back, and `--remove` deletes an installed Omarchy without asking. Undo does not turn BitLocker on again.
 
