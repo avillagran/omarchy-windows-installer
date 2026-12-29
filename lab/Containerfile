@@ -1,0 +1,4 @@
+FROM --platform=linux/amd64 docker.io/library/debian:13-slim
+# grub-* builds the first stage; the rest runs Windows in a VM.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    grub-common grub-efi-amd64-bin genisoimage ovmf python3 qemu-system-x86 swtpm swtpm-tools && apt-get clean

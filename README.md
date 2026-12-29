@@ -1,0 +1,70 @@
+# Omarchy Installer for Windows
+
+A Windows program that installs [Omarchy](https://omarchy.org) next to Windows, without a USB stick. It downloads the official ISO, makes room on the disk, and restarts into the unmodified Omarchy installer, which finishes by itself.
+
+This is not a virtual machine or a trial mode. Omarchy ends up on its own encrypted partition, and Windows stays in the start menu.
+
+## What it does
+
+1. **Check.** Reads the PC and lists anything that has to change first. It starts downloading the latest stable ISO, checks its SHA-256 and verifies Omarchy's signature against the key built into the program.
+2. **Disk split.** You choose how much space Omarchy gets. Nothing has changed on the disk until you approve this step.
+3. **Prepare.** Turns BitLocker off and waits for Windows to decrypt the disk, shrinks `C:`, creates a setup partition right after it, copies the ISO there and reads it back, puts a small GRUB on the EFI partition and asks the firmware to start it once.
+4. **Restart.** With Secure Boot on, the PC opens its firmware settings first, because Windows cannot turn it off. If the firmware forgets the one-time start, the program opens again in Windows and carries on by itself. Omarchy installs into the planned free space, then restarts and asks for your user and password.
+
+If a step fails, the program puts everything back. Only the next start is redirected (`BootNext`); the boot order is not touched, so Windows stays the default until Omarchy is installed.
+
+Opening the program again after the install offers to give the setup partition's space back to `C:`.
+
+## Requirements
+
+- An Intel or AMD PC that starts Windows 10 or 11 in UEFI mode, with one internal disk
+- Secure Boot off, which you switch in the firmware settings when the program opens them
+- 40 GB for Omarchy, about 7 GB for the setup partition, and 20 GB left free in Windows
+- Storage in AHCI or NVMe mode, or Intel VMD
+
+## Build
+
+Needs Podman. The GRUB image in `app/assets` comes from `boot/build-grub.sh`.
+
+```sh
+./build.sh
+```
+
+The result is `dist/Omarchy Installer.exe`. It is not signed, so SmartScreen warns the first time.
+
+`dist/omarchy-installer-cli.exe` is the same program for a terminal: `--inspect` and `--download` leave the disk layout alone, `--stage <GiB>` prepares the disk (BitLocker included), `--restart` starts the install, and `--undo` takes the preparation back. Undo does not turn BitLocker on again.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `app/internal/layout` | Where everything goes on the disk, and the answers for the Omarchy installer |
+| `app/internal/host` | Reading and changing the PC, with the undo journal |
+| `app/internal/release` | Finding, downloading and verifying the ISO |
+| `app/internal/efi` | The firmware boot entry |
+| `app/ui` | The window. Open `index.html` in a browser to try it against a pretend PC |
+| `boot` | The first-stage GRUB |
+| `lab` | A real Windows 11 in a virtual machine, to try the whole install |
+
+## How it relies on the ISO
+
+The Omarchy ISO ships `/boot/grub/loopback.cfg`, so it can start from a file on a partition. It also reads its answers from a volume labelled `cidata`. The setup partition is that volume.
+
+The answers name an exact free range on the disk (`free_space_plan`), so the installer cannot touch another partition. A random password encrypts the disk until the first start, when Omarchy replaces it with the owner's.
+
+## Trying it in a virtual machine
+
+`lab/run.sh` installs Windows 11 unattended in QEMU and drives it over SSH. It needs Podman, KVM and a Windows 11 ISO, such as [Microsoft's evaluation image](https://www.microsoft.com/evalcenter/evaluate-windows-11-enterprise).
+
+```sh
+lab/run.sh install windows.iso
+lab/run.sh ssh 'powershell -ExecutionPolicy Bypass -File state.ps1'
+```
+
+`lab/prep.ps1` turns BitLocker on and writes test files. `lab/state.ps1` prints the partitions, firmware entries and a digest of those files, to compare before and after. Copy both in first.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The window is derived from the Omarchy installer for Apple silicon Macs. The program carries a GRUB image, which is GPL-3.0-or-later, built from Debian's unmodified packages by `boot/build-grub.sh`.
+
+This is a community project, not an official Omarchy release.

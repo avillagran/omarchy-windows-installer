@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Omarchy Installer</title>
+<style>
+html,body{margin:0;padding:0;background:transparent}
+
+#oma{
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Adwaita Sans","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono","JetBrainsMono Nerd Font",Menlo,Monaco,Consolas,monospace;
+  --ease:cubic-bezier(.4,0,.2,1);
+  --suck:cubic-bezier(.55,0,.6,1);
+  --spring:cubic-bezier(.3,1.3,.5,1);
+  height:100%;direction:ltr;text-align:left;
+  font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;
+}
+/* A real damped spring (about 5% overshoot) where the engine supports sampled easing. */
+@supports (transition-timing-function:linear(0,1)){
+  #oma{--spring:linear(0,.067 4.5%,.219 9.1%,.401 13.6%,.578 18.2%,.73 22.7%,.85 27.3%,.936 31.8%,.993 36.4%,1.026 40.9%,1.042 45.5%,1.046 50%,1.042 54.5%,1.035 59.1%,1.027 63.6%,1.019 68.2%,1.012 72.7%,1.007 77.3%,1.003 81.8%,1 86.4%,.999 90.9%,.998 95.5%,1)}
+}
+/* resets carry no specificity so every component rule below wins without help */
+:where(#oma) *,:where(#oma) *::before,:where(#oma) *::after{box-sizing:border-box}
+#oma [hidden]{display:none!important}
+:where(#oma) button,:where(#oma) input{margin:0;font:inherit;color:inherit}
+:where(#oma) button{cursor:default;-webkit-tap-highlight-color:transparent}
+:where(#oma) h2,:where(#oma) p,:where(#oma) ol{margin:0;padding:0;font:inherit}
+:where(#oma) :focus{outline:0}
+#oma :focus-visible{outline:3px solid var(--ring);outline-offset:1px}
+#oma ::selection{background:var(--ring)}
+.say,.note,.lead,.keep,.eta,.chk span,.todo li{unicode-bidi:plaintext}
+
+/* ---------- window ---------- */
+.win{position:relative;height:100%;overflow:hidden;isolation:isolate;background:var(--bg);color:var(--tx);cursor:default}
+.win input{cursor:text}
+
+/* one row: traffic lights, quiet title, theme dots */
+.bar{position:absolute;z-index:6;inset:0 0 auto;height:40px;display:flex;align-items:center;padding:0 16px 0 14px;pointer-events:none;-webkit-user-select:none;user-select:none}
+.ttl{position:absolute;left:50%;transform:translateX(-50%);font:600 13px/1 var(--sans);color:var(--mu);white-space:nowrap}
+.dots{margin-left:auto;display:flex;gap:9px;pointer-events:auto}
+.dots button{position:relative;width:10px;height:10px;padding:0;border:0;border-radius:50%;background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%);box-shadow:0 0 0 1px var(--line2);opacity:.5;transition:opacity .15s,box-shadow .15s}
+.dots button::after{content:'';position:absolute;inset:-5px}
+.dots button:hover{opacity:1}
+.dots button[aria-pressed=true]{opacity:1;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--mu)}
+
+.body{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);height:100%}
+.main{position:relative;min-width:0}
+.stage{height:100%}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+@keyframes fade{from{opacity:0}}
+
+/* ---------- rail ---------- */
+.rail{display:flex;flex-direction:column;min-width:0;-webkit-user-select:none;user-select:none}
+.steps{list-style:none;display:flex;flex-direction:column}
+.st{display:flex;align-items:center;width:100%;border:0;background:none;text-align:left;white-space:nowrap;color:var(--mu);transition:color .15s,background .15s}
+.st:hover{color:var(--tx2)}
+.st.done{color:var(--tx2)}
+.st.cur{color:var(--tx);font-weight:600}
+.ft{margin-top:auto}
+.ver{display:block;padding:0 10px;font:10.5px/16px var(--mono);color:var(--mu);white-space:nowrap}
+
+/* verified image card: grows up from the rail's bottom edge and lifts the version line */
+.okw{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .28s var(--ease),visibility 0s .28s}
+.okw>div{min-height:0;overflow:hidden;margin:0 -4px -4px;padding:0 4px 4px}
+.ok{display:flex;align-items:center;gap:9px;width:100%;margin-top:10px;padding:0 10px;border:0;background:var(--tint);color:var(--ac);white-space:nowrap;
+  opacity:0;transform:translateY(12px) scale(.94);transform-origin:50% 100%;
+  transition:opacity .16s ease,transform .26s var(--ease),background .15s}
+.ok:disabled{color:var(--ac)}
+.ok:hover{background:var(--tint2)}
+.ok i{flex:none;width:9px;height:5.5px;border:solid currentColor;border-width:0 0 1.75px 1.75px;transform:translateY(-1.5px) rotate(-45deg)}
+#oma[data-dl=done] .okw{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .56s var(--spring) .14s,visibility 0s}
+#oma[data-dl=done] .ok{opacity:1;transform:none;transition:opacity .3s ease .18s,transform .62s var(--spring) .14s,background .15s}
+
+/* ---------- download dock: collapses toward the rail once the image is verified ---------- */
+.dock{position:absolute;z-index:3;left:0;right:0;bottom:0;overflow:hidden;white-space:nowrap;color:var(--mu);-webkit-user-select:none;user-select:none;
+  transform-origin:left bottom;
+  transition:height .38s var(--ease),padding .38s var(--ease),opacity .3s ease .06s,transform .38s var(--ease),visibility 0s}
+#oma[data-dl=done] .dock{height:0;padding-top:0;padding-bottom:0;opacity:0;visibility:hidden;pointer-events:none;
+  transform:translate(calc(var(--rail)*-1),4px) scale(.26,.3);
+  transition:height .38s var(--suck),padding .38s var(--suck),opacity .24s ease .14s,transform .38s var(--suck),visibility 0s .38s}
+.dk-s{display:inline-grid;min-width:0;color:var(--tx2)}
+.dk-s>span,.dk-b>span{grid-area:1/1;visibility:hidden}
+.dk-s>span{overflow:hidden;text-overflow:ellipsis}
+#oma[data-dl=run] [data-s=run],#oma[data-dl=paused] [data-s=paused],#oma[data-dl=verify] .dk-s [data-s=verify],#oma[data-dl=done] .dk-s [data-s=verify],#oma[data-dl=verify] .dk-b [data-s=run],#oma[data-dl=done] .dk-b [data-s=run]{visibility:inherit}
+.dk-n{min-width:15ch;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.dk-b{display:inline-grid;padding:5px 0;border:0;background:none;color:var(--tx2);text-align:right;transition:color .15s,opacity .2s}
+.dk-b:hover:not(:disabled){color:var(--tx)}
+.dk-b:disabled{opacity:.36}
+
+.blocks{display:flex;min-width:0}
+.blocks i{flex:1;background:var(--fill2);transition:background-color .2s,opacity .2s}
+.blocks i.on{background:var(--ac)}
+.blocks i.hd{background:var(--hd)}
+#oma[data-dl=paused] .dock i.on{opacity:.5}
+#oma[data-dl=verify] .dock i.on{opacity:.42}
+#oma[data-dl=verify] .dock i.hd{opacity:1}
+
+.sw,.chk{position:relative;display:inline-flex}
+.sw input,.chk input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.sw{align-items:center;gap:7px}
+.sw i{position:relative;flex:none;width:22px;height:13px;border-radius:99px;background:var(--fill2);transition:background .18s}
+.sw i::after{content:'';position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:var(--mu);transition:transform .18s var(--ease),background .18s}
+.sw input:checked+i{background:var(--ac)}
+.sw input:checked+i::after{transform:translateX(9px);background:var(--ink)}
+.sw input:focus-visible+i,.chk input:focus-visible+i{outline:3px solid var(--ring);outline-offset:1px}
+
+/* ---------- shared parts ---------- */
+.mark{width:100%;line-height:0}
+.mark canvas{display:block}
+.sum{display:flex;flex-wrap:wrap;font:500 10.5px/16px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--tx2)}
+.sum>*+*::before{content:'·';margin:0 .7em;font-weight:400;color:var(--mu)}
+.sum b{font-weight:600;color:var(--ac)}
+.act{display:flex;gap:10px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 16px;border:0;background:var(--fill2);color:var(--tx);white-space:nowrap;transition:filter .12s,opacity .15s}
+.btn.pri{background:var(--ac);color:var(--ink);font-weight:600}
+.btn:hover:not(:disabled){filter:brightness(1.1)}
+.btn:active:not(:disabled){filter:brightness(.93)}
+.btn:disabled{opacity:.36}
+
+/* disk bar: used space is a fixed var(--u) slice; only the free/Omarchy boundary moves */
+.disk{position:relative;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none}
+.segs{display:flex;height:100%;overflow:hidden}
+.segs i{display:block;min-width:0}
+.used{flex:0 0 var(--u);background:var(--used)}
+.free{flex:1 1 0;background:repeating-linear-gradient(135deg,var(--line2) 0 1px,transparent 1px 6px) var(--fill)}
+.om{flex:0 0 calc(var(--om)*100%);background:var(--ac)}
+.hdl{position:absolute;right:calc(var(--om)*100%);background:var(--tx);cursor:ew-resize;touch-action:none}
+.hdl::after{content:'';position:absolute;inset:0 -9px}
+.leg{position:relative;display:flex;justify-content:space-between;align-items:center;white-space:nowrap}
+.lg-f{position:absolute;left:var(--u)}
+.num{-moz-appearance:textfield;appearance:textfield}
+
+.chk{align-items:flex-start;gap:9px;color:var(--tx);-webkit-user-select:none;user-select:none}
+.chk i{flex:none;display:grid;place-items:center;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line2);transition:background .12s,box-shadow .12s}
+.chk:hover i{box-shadow:inset 0 0 0 1px var(--mu)}
+.chk span{text-wrap:balance}
+.chk input:checked+i{background:var(--ac);box-shadow:none}
+.chk input:checked+i::after{content:'';width:8px;height:4.5px;border:solid var(--ink);border-width:0 0 1.75px 1.75px;transform:translateY(-1px) rotate(-45deg)}
+
+.log summary{list-style:none;display:inline-flex;align-items:center;gap:7px;color:var(--mu);-webkit-user-select:none;user-select:none;transition:color .15s}
+.log summary::-webkit-details-marker{display:none}
+.log summary:hover{color:var(--tx2)}
+.log pre{margin:0;max-height:118px;overflow:auto;font:10.5px/1.75 var(--mono);color:var(--tx2);white-space:pre-wrap;text-align:left;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+
+.todo{list-style:none;counter-reset:n;display:grid}
+.todo li{counter-increment:n;display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left;color:var(--tx)}
+.todo li::before{content:counter(n);font-family:var(--mono);font-weight:600;color:var(--ac)}
+
+.off{position:absolute;z-index:9;inset:0;display:grid;place-items:center;background:#000;color:#8a8a8a;font:12px var(--mono);opacity:0;visibility:hidden;transition:opacity .5s ease,visibility 0s .5s}
+.off.on{opacity:1;visibility:visible;transition:opacity .5s ease}
+
+/* =====================================================================
+   1 · Still — centered, system type, tinted full-height sidebar, sheet
+   ===================================================================== */
+.d1{--rail:200px}
+.d1 .ttl{left:calc(50% + var(--rail)/2)}
+.d1 .rail{padding:56px 10px 10px;background:var(--side)}
+.d1 .steps{counter-reset:s;gap:3px}
+.d1 .steps li{counter-increment:s}
+.d1 .st{position:relative;height:34px;padding:0 10px;gap:10px;border-radius:8px;font:500 13px/1 var(--sans)}
+.d1 .st:hover{background:var(--fill)}
+.d1 .st i{width:20px;height:20px;border-radius:6px;border:1px solid var(--line2);display:grid;place-items:center;font:600 10.5px/1 var(--mono);font-style:normal;color:var(--mu);flex:none;transition:background .15s,border-color .15s,color .15s}
+.d1 .st i::before{content:counter(s)}
+.d1 .st.done i{background:var(--tint);border-color:transparent;color:var(--ac)}
+.d1 .st.done i::before{content:'✓';font-size:11px;font-weight:700}
+.d1 .st.cur{background:var(--fill2);color:var(--tx);font-weight:600}
+.d1 .st.cur::before{content:'';position:absolute;left:-10px;top:7px;bottom:7px;width:2.5px;background:var(--ac);border-radius:0 2px 2px 0;box-shadow:0 0 8px var(--ac)}
+.d1 .st.cur i{background:var(--ac);border-color:var(--ac);color:var(--ink)}
+.d1 .ok{height:34px;border-radius:8px;font:600 12px/1 var(--sans)}
+
+.d1 .main{padding:40px 0 36px}
+.d1 .mark-dock{position:absolute;z-index:2;left:28px;right:28px;top:52px;display:flex;justify-content:center;pointer-events:auto;transform-origin:50% 0;transform:translateY(88px) scale(1);transition:transform .44s var(--ease),filter .25s ease,opacity .25s ease}
+.d1.compact-mark .mark-dock{transform:translateY(0) scale(.58)}
+.d1 .stage{display:grid;place-items:center;padding:0 28px;transition:filter .25s ease,opacity .25s ease,padding-top .36s var(--ease)}
+.d1.compact-mark .stage{padding-top:76px}
+.d1 .view{width:min(100%,480px);display:flex;flex-direction:column;align-items:center;text-align:center;animation:in .34s var(--ease) both}
+.d1 .v0{padding-top:114px}
+.d1 .mark canvas{margin:0 auto}
+.d1 .lead{font:600 17px/1.3 var(--sans);letter-spacing:-.012em;color:var(--tx)}
+.d1 .sum{justify-content:center;margin-top:32px}
+.d1 .say{max-width:34ch;margin-top:14px;font-size:15px;line-height:1.5;color:var(--tx);text-wrap:balance}
+.d1 .act{margin-top:28px;justify-content:center}
+.d1 .btn{min-width:92px;border-radius:7px}
+
+.d1 .split{width:100%;margin-top:30px}
+.d1 .disk{height:28px}
+.d1 .segs{border-radius:7px}
+.d1 .hdl{top:-5px;bottom:-5px;width:6px;margin-right:-3px;border-radius:3px;box-shadow:0 0 0 2px var(--bg);transition:transform .15s var(--ease)}
+.d1 .disk:hover .hdl,.d1 .disk.drag .hdl{transform:scaleX(1.34)}
+.d1 .leg{height:22px;margin-top:12px;font-size:12px;color:var(--tx2)}
+.d1 .leg b{margin-right:6px;font-weight:600;color:var(--tx)}
+.d1 .lg-o{display:inline-flex;align-items:center}
+.d1 .lg-o em{margin-left:5px;font-style:normal}
+.d1 .num{width:calc(var(--len,3)*1ch + 14px);height:22px;padding:0;border:0;border-radius:5px;background:var(--fill2);font:600 12px/22px var(--mono);text-align:center;color:var(--tx)}
+.d1 .note{max-width:46ch;margin-top:30px;font-size:12.5px;line-height:1.5;color:var(--tx2);text-wrap:balance}
+.d1 .chk{margin-top:16px;font-size:13px;line-height:18px;text-align:left}
+.d1 .chk i{width:15px;height:15px;margin-top:1.5px;border-radius:4px}
+
+.d1 .v3 .blocks{width:100%;margin-top:26px;gap:3px}
+.d1 .v3 .blocks i{height:12px;border-radius:2.5px}
+.d1 .eta{margin-top:12px;font-size:12.5px;color:var(--tx2);font-variant-numeric:tabular-nums}
+.d1 .slot{min-height:30px;margin-top:22px;display:grid;place-items:center}
+.d1 .keep{font-size:13px;font-weight:500;color:var(--tx)}
+.d1 .log{position:relative;margin-top:18px;font-size:12px}
+.d1 .log summary::before{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .18s var(--ease)}
+.d1 .log[open] summary::before{transform:translateY(-1.5px) rotate(45deg)}
+.d1 .log pre{position:absolute;top:calc(100% + 10px);left:50%;width:432px;transform:translateX(-50%);padding:10px 14px;border-radius:9px;background:var(--fill)}
+
+.d1 .todo{margin-top:22px;gap:11px}
+.d1 .todo li{column-gap:14px;font-size:14px;line-height:21px;text-wrap:balance}
+.d1 .todo li::before{font-size:12px}
+
+.d1 .dock{height:36px;display:flex;align-items:center;gap:14px;padding:0 22px;font:11.5px/1 var(--sans)}
+.d1 .dk-n{font-size:10.5px}
+.d1 .dock .blocks{flex:1;gap:2px}
+.d1 .dock .blocks i{height:6px;border-radius:1.5px}
+
+
+@media(prefers-reduced-motion:reduce){
+  #oma *,#oma *::before,#oma *::after{animation:none!important;transition:none!important}
+}
+/* ---------- Windows app ---------- */
+html,body{height:100%;overflow:hidden;background:#1a1b26}
+#oma{--sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,monospace}
+.d1 .rail{padding-top:22px}
+.lead+.say,.d1 .say.small{font-size:13.5px;color:var(--tx2);max-width:46ch}
+.why{list-style:none;margin:24px 0 0;padding:0;width:100%;display:grid;gap:8px;text-align:left}
+.why li{padding:12px 14px;border-radius:9px;background:var(--fill)}
+.why b{display:block;font-weight:600}
+.why span{color:var(--tx2);font-size:12.5px}
+.quiet{border:0;background:none;padding:4px 8px;color:var(--mu);font-size:12px}
+.quiet:hover{color:var(--tx)}
+.err{max-height:120px;overflow:auto;width:100%;margin-top:16px;padding:10px 14px;border-radius:9px;background:var(--fill);font:11.5px/1.6 var(--mono);color:var(--tx2);text-align:left;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+.spin{margin-top:28px;font-size:13px;color:var(--mu)}
+.st{pointer-events:none}
+.d1 .lg-f{position:static;margin:0 auto 0 16px;color:var(--mu)}
+#oma[data-dl=idle] .dock{visibility:hidden}
+.tip{margin:22px 0 0;padding:10px 14px;border-radius:9px;background:var(--fill);color:var(--tx);font-size:13px;text-align:center}
+/* the working block glows, with three blocks fading behind it */
+.blocks i{position:relative}
+.blocks i.hd{z-index:4;box-shadow:0 0 5px color-mix(in srgb,var(--hd) 88%,transparent),0 0 14px color-mix(in srgb,var(--ac) 88%,transparent)}
+.blocks i.t1{z-index:3;background:color-mix(in srgb,var(--hd) 45%,var(--ac));box-shadow:0 0 3px color-mix(in srgb,var(--hd) 60%,transparent),0 0 10px color-mix(in srgb,var(--ac) 62%,transparent)}
+.blocks i.t2{z-index:2;box-shadow:0 0 7px color-mix(in srgb,var(--ac) 38%,transparent)}
+.blocks i.t3{z-index:1;box-shadow:0 0 4px color-mix(in srgb,var(--ac) 18%,transparent)}
+#oma[data-dl=verify] .dock i.t1{opacity:.88}#oma[data-dl=verify] .dock i.t2{opacity:.74}#oma[data-dl=verify] .dock i.t3{opacity:.58}
+</style>
+</head>
+<body>
+<div id="oma" data-dl="idle"><div class="win d1">
+  <header class="bar"><span class="dots" role="group" aria-label="Theme"></span></header>
+  <div class="body">
+    <nav class="rail" aria-label="Install steps"><ol class="steps"></ol>
+      <div class="ft"><span class="ver js-ver"></span>
+      <div class="okw"><div><p class="ok"><i aria-hidden="true"></i><span data-t="image"></span></p></div></div></div></nav>
+    <div class="main">
+      <div class="mark-dock"><div class="mark"></div></div>
+      <div class="stage">
+        <section class="view v0" data-v="wait"><p class="spin" data-t="looking"></p></section>
+        <section class="view v0" data-v="check" hidden>
+          <p class="sum"><span class="js-model"></span><span class="js-cfree"></span><b data-t="supported"></b></p>
+          <p class="say" data-t="intro"></p>
+          <div class="act"><button type="button" class="btn pri" data-go="split" data-t="continue"></button></div></section>
+        <section class="view" data-v="blocked" hidden><h2 class="lead" data-t="notYet"></h2><ul class="why"></ul>
+          <div class="act"><button type="button" class="btn" data-go="again" data-t="again"></button></div></section>
+        <section class="view" data-v="split" hidden><h2 class="lead" data-t="give"></h2>
+          <div class="split"><div class="disk"><div class="segs"><i class="used"></i><i class="free"></i><i class="om"></i></div>
+            <span class="hdl" role="slider" tabindex="0" aria-orientation="horizontal"></span></div>
+            <div class="leg"><span class="lg-u"><b>Windows</b><span class="js-used"></span></span><span class="lg-f js-free"></span>
+              <label class="lg-o"><b>Omarchy</b><input class="num" type="text" inputmode="numeric" maxlength="5" autocomplete="off" spellcheck="false"><em>GB</em></label></div></div>
+          <p class="note js-terms"></p>
+          <label class="chk"><input type="checkbox" class="js-ack"><i aria-hidden="true"></i><span data-t="ack"></span></label>
+          <div class="act"><button type="button" class="btn pri js-install" data-go="install" data-t="install" disabled></button></div></section>
+        <section class="view v3" data-v="install" hidden><h2 class="lead js-ph"></h2><div class="blocks js-inb" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div>
+          <p class="eta js-eta"></p><div class="slot"><p class="keep" data-t="keep"></p></div></section>
+        <section class="view v4" data-v="restart" hidden><h2 class="lead js-rt"></h2>
+          <ol class="todo"><li></li><li></li><li></li></ol><p class="tip js-tip" data-t="photo"></p><p class="note js-fw"></p>
+          <div class="act"><button type="button" class="btn js-stop" data-go="undo"></button><button type="button" class="btn pri js-rb" data-go="restart"></button></div></section>
+        <section class="view" data-v="unfinished" hidden><h2 class="lead" data-t="unfinished"></h2><p class="say small" data-t="unfinishedText"></p>
+          <div class="act"><button type="button" class="btn pri" data-go="undo" data-t="undo"></button></div></section>
+        <section class="view" data-v="installed" hidden><h2 class="lead" data-t="installed"></h2><p class="say small" data-t="installedText"></p>
+          <div class="act"><button type="button" class="btn pri" data-go="undo" data-t="reclaim"></button></div></section>
+        <section class="view" data-v="reclaimed" hidden><h2 class="lead" data-t="reclaimed"></h2><p class="say small" data-t="reclaimedText"></p></section>
+        <section class="view" data-v="failed" hidden><h2 class="lead js-failed"></h2><p class="say small js-failtext"></p><pre class="err"></pre>
+          <div class="act"><button type="button" class="btn pri" data-go="again" data-t="again"></button></div></section>
+      </div>
+      <div class="dock" role="group"><span class="dk-s" role="status"><span data-s="run" data-t="downloading"></span><span data-s="paused" data-t="paused"></span><span data-s="verify" data-t="verifying"></span></span>
+        <span class="dk-n"></span><div class="blocks js-dlb" aria-hidden="true"></div>
+        <button type="button" class="dk-b" data-go="pause"><span data-s="run" data-t="pause"></span><span data-s="paused" data-t="resume"></span></button></div>
+    </div>
+  </div>
+</div></div>
+<script>
+(()=>{
+'use strict';
+const GRID=[
+".................###.............................................................",
+"..#####......###########......#######....#######....#######....#...#......#...#..",
+".#######....#############....########...########...########...##...##....##...##.",
+"###...###..###...###...###..###...###..###...###..###...###..###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###...###..###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###...##...###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###...#....###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###........###...###..###...###",
+"###...###..###...###...###.##########.#########...###.......###########.#########",
+"###...###..###...###...###.##########.########....###......###########..#########",
+"###...###..###...###...###..###...###..###........###........###...###........###",
+"###...###..###...###...###..###...###.##########..###...#....###...###...##...###",
+"###...###..###...###...###..###...###.##########..###...##...###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###...###..###...###..###...###",
+"###...###..###...###...###..###...###..###...###..###...###..###...###..###...###",
+".#######....##...###...##...###...##...###...###..########...###...##....#######.",
+"..#####......#...###...#....###...#....###...###..#######....###...#......#####..",
+".......................................###...##..................................",
+".......................................###...#..................................."];
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const root=$('#oma'),win=$('.win'),NB=36,GiB=2**30;
+const S={view:'wait',om:0,ack:false,th:'tokyo'},DL={st:'idle',p:0};
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const marks=[];
+
+/* ---------- words ---------- */
+const EN={
+  steps:['Check','Disk Split','Prepare','Restart'],image:'Omarchy image',looking:'Looking at this PC…',supported:'Ready',
+  intro:'Omarchy installs next to Windows, and your files stay as they are. No USB stick needed.',continue:'Continue',
+  notYet:'A few things first',again:'Check again',give:'Give Omarchy its space',used:'{n} GB used',free:'{n} GB free',cfree:'{n} GB free',
+  terms:'This makes Windows smaller and leaves the freed space to Omarchy. You choose your user and disk password when Omarchy starts for the first time.',
+  ack:'I have a current backup and approve the disk layout above.',install:'Prepare Omarchy',
+  keep:'Keep this PC on and plugged in.',readyTitle:'Ready to install',r1:'Save your work and restart.',r2:'Omarchy installs by itself, then restarts once more.',r3:'Create your user and password. Windows stays in the start menu.',
+  restart:'Restart and install',undo:'Undo',unfinished:'An earlier setup was not finished',unfinishedText:'Undo it to give Windows its space back, then start again.',
+  installed:'Omarchy is installed',installedText:'The installer’s own partition is no longer needed. Windows can have that space back.',reclaim:'Give the space back to Windows',
+  reclaimed:'All done',reclaimedText:'Windows has the space back. You can close this window.',
+  downloading:'Downloading Omarchy',paused:'Download paused',verifying:'Verifying signature…',pause:'Pause',resume:'Resume',
+  termsLock:'This turns off BitLocker, makes Windows smaller and leaves the freed space to Omarchy. You choose your user and disk password when Omarchy starts for the first time.',
+  fwTitle:'One switch is left',f1:'Restart. The PC opens its own settings.',f1key:'Restart and keep tapping {n} until the PC’s settings open.',f2:'Under Security or Boot, set Secure Boot to Disabled.',f3:'Press F10 to save and exit. Omarchy installs by itself.',
+  photo:'Tip: take a photo of these steps with your phone before you restart.',
+  fwWhy:'Secure Boot can only be changed there. If the settings don’t open, turn the PC on tapping {n}. Leave everything else as it is.',fwGo:'Restart',stillOn:'Secure Boot is still on',soon:'Restarting in {n} s',stop:'Not now',
+  ph:{unlock:'Turning off BitLocker…',wait:'Waiting for the download…',space:'Making room…',copy:'Copying Omarchy…',check:'Checking the copy…',boot:'Setting up the restart…',ready:'Ready',undo:'Putting everything back…'},
+  busy:{undo:'Putting everything back…',restart:'Restarting…'},
+  fail:{inspect:'This PC could not be read',release:'Omarchy could not be found online',download:'The download did not finish',install:'Omarchy could not be prepared',undo:'Not everything could be put back',restart:'Windows did not restart'},
+  failtext:{install:'Windows is as it was before.',release:'Check the internet connection and try again.',download:'It continues from where it stopped.'},
+  why:{arch:['This PC has an ARM processor','This installer is for Intel and AMD PCs.'],uefi:['Windows starts in legacy mode','Omarchy needs UEFI and a GPT disk to install next to Windows.'],
+    dynamic:['The disk is a dynamic disk','Omarchy can’t share it safely.'],disks:['This PC has more than one internal disk','This version only installs on PCs with one.'],
+    raid:['The disk is in RAID mode','Linux can’t see it. Change storage to AHCI or NVMe in the firmware settings; Windows needs preparing for that first.'],
+    esp:['There is no EFI partition on this disk','Omarchy has nowhere to start from.'],memory:['There is too little memory','Omarchy needs 4 GB or more.'],
+    space:['There isn’t enough space','Omarchy needs 40 GB, and Windows can only free {n} GB. Remove large files and restart.'],
+    battery:['The battery is low','Plug the PC in.']}
+};
+const ES={
+  steps:['Revisar','Dividir disco','Preparar','Reiniciar'],image:'Imagen de Omarchy',looking:'Revisando este PC…',supported:'Listo',
+  intro:'Omarchy se instala junto a Windows y tus archivos quedan como están. No necesitas un USB.',continue:'Continuar',
+  notYet:'Primero, unos ajustes',again:'Revisar de nuevo',give:'Dale su espacio a Omarchy',used:'{n} GB usados',free:'{n} GB libres',cfree:'{n} GB libres',
+  terms:'Esto achica Windows y deja el espacio liberado para Omarchy. Eliges tu usuario y la contraseña del disco cuando Omarchy arranque por primera vez.',
+  ack:'Tengo un respaldo al día y apruebo la división del disco.',install:'Preparar Omarchy',
+  keep:'Mantén el PC encendido y enchufado.',readyTitle:'Todo listo para instalar',r1:'Guarda tu trabajo y reinicia.',r2:'Omarchy se instala solo y reinicia una vez más.',r3:'Crea tu usuario y contraseña. Windows queda en el menú de inicio.',
+  restart:'Reiniciar e instalar',undo:'Deshacer',unfinished:'Quedó una preparación sin terminar',unfinishedText:'Deshazla para devolverle el espacio a Windows y empieza de nuevo.',
+  installed:'Omarchy está instalado',installedText:'La partición del instalador ya no hace falta. Windows puede recuperar ese espacio.',reclaim:'Devolver el espacio a Windows',
+  reclaimed:'Todo listo',reclaimedText:'Windows recuperó ese espacio. Ya puedes cerrar esta ventana.',
+  downloading:'Descargando Omarchy',paused:'Descarga en pausa',verifying:'Verificando la firma…',pause:'Pausar',resume:'Seguir',
+  termsLock:'Esto desactiva BitLocker, achica Windows y deja el espacio liberado para Omarchy. Eliges tu usuario y la contraseña del disco cuando Omarchy arranque por primera vez.',
+  fwTitle:'Falta un interruptor',f1:'Reinicia. El PC abre su propia configuración.',f1key:'Reinicia y presiona {n} varias veces hasta que se abra la configuración.',f2:'En Security o Boot, deja Secure Boot en Disabled.',f3:'Presiona F10 para guardar y salir. Omarchy se instala solo.',
+  photo:'Tip: sácale una foto a estos pasos con tu teléfono antes de reiniciar.',
+  fwWhy:'Secure Boot solo se cambia ahí. Si no se abre, enciende el PC presionando {n}. No cambies nada más.',fwGo:'Reiniciar',stillOn:'Secure Boot sigue activado',soon:'Reiniciando en {n} s',stop:'Ahora no',
+  ph:{unlock:'Desactivando BitLocker…',wait:'Esperando la descarga…',space:'Haciendo espacio…',copy:'Copiando Omarchy…',check:'Comprobando la copia…',boot:'Preparando el reinicio…',ready:'Listo',undo:'Dejando todo como estaba…'},
+  busy:{undo:'Dejando todo como estaba…',restart:'Reiniciando…'},
+  fail:{inspect:'No se pudo revisar este PC',release:'No se encontró Omarchy en línea',download:'La descarga no terminó',install:'No se pudo preparar Omarchy',undo:'No se pudo deshacer todo',restart:'Windows no se reinició'},
+  failtext:{install:'Windows quedó como estaba.',release:'Revisa la conexión a internet e inténtalo de nuevo.',download:'Sigue desde donde quedó.'},
+  why:{arch:['Este PC tiene un procesador ARM','Este instalador es para PC Intel y AMD.'],uefi:['Windows arranca en modo antiguo','Omarchy necesita UEFI y un disco GPT para instalarse junto a Windows.'],
+    dynamic:['El disco es dinámico','Omarchy no puede compartirlo de forma segura.'],disks:['Este PC tiene más de un disco interno','Esta versión solo instala en equipos con uno.'],
+    raid:['El disco está en modo RAID','Linux no puede verlo. Cambia el almacenamiento a AHCI o NVMe en el firmware; antes hay que preparar Windows.'],
+    esp:['Este disco no tiene partición EFI','Omarchy no tendría desde dónde arrancar.'],memory:['Hay poca memoria','Omarchy necesita 4 GB o más.'],
+    space:['No hay espacio suficiente','Omarchy necesita 40 GB y Windows solo puede liberar {n} GB. Borra archivos grandes y reinicia.'],
+    battery:['Queda poca batería','Enchufa el PC.']}
+};
+const es=/^es/i.test(navigator.language),L=es?ES:EN;document.documentElement.lang=es?'es':'en';
+const put=(s,n)=>s.replace('{n}',n);
+const say=(s,v)=>{const e=$(s);if(e.textContent!==String(v))e.textContent=v};
+$$('[data-t]').forEach(e=>{e.textContent=L[e.dataset.t]});
+$('.steps').innerHTML=L.steps.map(n=>`<li><button type="button" class="st" tabindex="-1"><i aria-hidden="true"></i><span>${n}</span></button></li>`).join('');
+$$('.blocks').forEach(b=>{b.innerHTML='<i></i>'.repeat(NB)});
+
+/* ---------- themes ---------- */
+const TH={
+  tokyo:{n:'Tokyo Night',bg:'#1a1b26',side:'#16161e',tx:'#c0caf5',tx2:'#a9b1d6',mu:'#8b93b8',ac:'#9ece6a',ink:'#10140b',ramp:['#0e0e14','#39482e','#678549','#9ece6a','#bbdd97','#daecc6']},
+  cat:{n:'Catppuccin',bg:'#1e1e2e',side:'#181825',tx:'#cdd6f4',tx2:'#bac2de',mu:'#9399b2',ac:'#89b4fa',ink:'#11111b'},
+  matte:{n:'Matte Black',bg:'#121212',side:'#0c0c0c',tx:'#eaeaea',tx2:'#bebebe',mu:'#8a8a8d',ac:'#e68e0d',ink:'#0d0d0d'},
+  jade:{n:'Osaka Jade',bg:'#111c18',side:'#0c1512',tx:'#c1c497',tx2:'#a7ab82',mu:'#7f8a6c',ac:'#71ceac',ink:'#0b1411'},
+  gruv:{n:'Gruvbox',bg:'#282828',side:'#1f2122',tx:'#d4be98',tx2:'#bdae93',mu:'#a89984',ac:'#d8a657',ink:'#1d2021'},
+  rose:{n:'Rosé Pine Light',l:1,bg:'#faf4ed',side:'#f2e9e1',tx:'#575279',tx2:'#6e6a86',mu:'#797593',ac:'#286983',ink:'#faf4ed'}
+};
+const KEYS=Object.keys(TH);
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,k)=>{a=hx(a);b=hx(b);return '#'+a.map((v,i)=>Math.round(v+(b[i]-v)*k).toString(16).padStart(2,'0')).join('')};
+const al=(h,a)=>`rgba(${hx(h).join(',')},${a})`;
+let RAMP=[];
+function theme(k){
+  const t=TH[k];S.th=k;
+  /* five bands from the row nearest the surface (1) to the brightest row (5) */
+  RAMP=t.ramp||(t.l
+    ?[t.bg,mix(t.bg,t.ac,.3),mix(t.bg,t.ac,.62),t.ac,mix(t.ac,'#000000',.28),mix(t.ac,'#000000',.5)]
+    :[t.bg,mix(t.bg,t.ac,.3),mix(t.bg,t.ac,.62),t.ac,mix(t.ac,'#ffffff',.38),mix(t.ac,'#ffffff',.7)]);
+  const v={bg:t.bg,side:t.side,tx:t.tx,tx2:t.tx2,mu:t.mu,ac:t.ac,ink:t.ink,
+    line:al(t.tx,.1),line2:al(t.tx,.24),fill:al(t.tx,.06),fill2:al(t.tx,.12),
+    used:mix(t.bg,t.tx,.36),tint:al(t.ac,.14),tint2:al(t.ac,.22),ring:al(t.ac,.42),hd:RAMP[5],
+    edge:mix(t.bg,t.tx,t.l?.18:.13),sheet:t.l?'#fffaf3':mix(t.bg,t.tx,.05),scrim:t.l?'rgba(70,60,90,.26)':'rgba(0,0,0,.46)'};
+  for(const n in v)root.style.setProperty('--'+n,v[n]);
+  root.style.colorScheme=t.l?'light':'dark';
+  $$('.dots button',root).forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===k));
+  marks.forEach(m=>{m.sig=''});
+}
+
+/* ---------- wordmark: 81×19 cells, 5-band row ramp, calm auto-cycling reveal ---------- */
+const W=81,H=19,ROW_RAMP=[5,5,5,5,5,4,4,3,3,3,3,2,2,2,1,1,1,1,1];
+const ON=[],LET=[];
+{
+  const col=new Array(W).fill(0);
+  GRID.forEach((r,y)=>{for(let x=0;x<W;x++)if(r[x]==='#'){ON.push([x,y]);col[x]=1}});
+  for(let x=0,n=-1,p=0;x<W;x++){if(col[x]&&!p)n++;LET[x]=Math.max(0,n);p=col[x]}
+}
+const rn=(x,y,s=0)=>{const n=Math.sin(x*127.1+y*311.7+s*74.7)*43758.5453;return n-Math.floor(n)};
+const T_IN=1.9,T_OUT=1.2,CYCLE=16,SHEEN=5.5;
+/* each effect answers: after how many seconds does this cell switch on? */
+const FX=[
+  (x,y)=>(x+y*1.5)/(W+H*1.5)*1.45,
+  (x,y)=>Math.abs(x-40)/40*1.15+Math.abs(y-9)/9*.3,
+  (x,y)=>LET[x]*.19+y/H*.22,
+  (x,y)=>(H-1-y)/H*.9+rn(x,1)*.35,
+  (x,y)=>rn(x,y)*1.4
+];
+class Mark{
+  constructor(slot,max){
+    this.slot=slot;this.max=max;this.fx=0;this.t0=performance.now();this.cs=0;this.dpr=0;this.sig='';this.m=null;
+    const cv=this.cv=document.createElement('canvas');
+    cv.setAttribute('role','img');cv.setAttribute('aria-label','Omarchy');
+    this.g=cv.getContext('2d');slot.appendChild(cv);
+    cv.addEventListener('pointermove',e=>{const b=cv.getBoundingClientRect();this.m=[(e.clientX-b.left)/b.width*W,(e.clientY-b.top)/b.height*H]});
+    cv.addEventListener('pointerleave',()=>{this.m=null;this.sig=''});
+  }
+  /* Every size derives from the slot width and the pixel ratio; the backing store is never read back. */
+  fit(){
+    const w=this.slot.clientWidth;if(!w)return false;
+    const dpr=window.devicePixelRatio||1,cs=Math.max(2,Math.min(this.max,Math.floor(w/W)));
+    if(cs===this.cs&&dpr===this.dpr)return true;
+    this.cs=cs;this.dpr=dpr;
+    const dc=this.dc=Math.max(2,Math.floor(cs*dpr));
+    this.gap=0;
+    this.pw=W*dc;this.ph=H*dc;
+    const cv=this.cv;cv.width=this.pw;cv.height=this.ph;
+    cv.style.width=this.pw/dpr+'px';cv.style.height=this.ph/dpr+'px';
+    this.sig='';return true;
+  }
+  replay(next){if(next)this.fx=(this.fx+1)%FX.length;this.t0=performance.now();this.sig=''}
+  draw(now){
+    if(!this.cs&&!this.fit())return;
+    let t=RM?T_IN+1:(now-this.t0)/1000;
+    if(t>=CYCLE){this.fx=(this.fx+1)%FX.length;this.t0=now;t=0}
+    const out=RM?-1:t-(CYCLE-T_OUT),hold=t>=T_IN&&out<0;
+    let band=-99;
+    if(hold&&!RM){band=((t-T_IN)%SHEEN)*64-8;if(band>W+H)band=-99}
+    const sig=hold&&band===-99&&!this.m?'s'+S.th:'';
+    if(sig&&sig===this.sig)return;
+    this.sig=sig;
+    const {g,dc,m}=this,fn=FX[this.fx],sz=dc+.5,B=[0,[],[],[],[],[]];
+    for(let i=0;i<ON.length;i++){
+      const x=ON[i][0],y=ON[i][1],base=ROW_RAMP[y];let lv=base;
+      if(t<T_IN){const a=t-fn(x,y);lv=a<0?0:a<.06?Math.min(5,base+2):a<.2?Math.min(5,base+1):base}
+      else if(out>=0){const a=out-rn(x,y,9)*(T_OUT-.3);lv=a<0?base:a<.1?Math.max(1,base-1):a<.2?1:0}
+      else if(band!==-99&&Math.abs(x+y*.8-band)<1.6)lv=Math.min(5,base+1);
+      if(m&&lv){const d=Math.hypot(x+.5-m[0],y+.5-m[1]);if(d<3.4)lv=Math.min(5,lv+(d<1.7?2:1))}
+      if(lv)B[lv].push(x,y);
+    }
+    g.clearRect(0,0,this.pw,this.ph);
+    for(let l=1;l<6;l++){const b=B[l];if(!b.length)continue;g.fillStyle=RAMP[l];for(let i=0;i<b.length;i+=2)g.fillRect(b[i]*dc,b[i+1]*dc,sz,sz)}
+  }
+}
+
+
+$('.dots').innerHTML=KEYS.map(k=>`<button type="button" data-th="${k}" title="${TH[k].n}" aria-label="${TH[k].n}" aria-pressed="false" style="--a:${TH[k].bg};--b:${TH[k].ac}"></button>`).join('');
+marks.push(new Mark($('.mark'),5));
+
+/* ---------- state ---------- */
+const STEP={wait:0,blocked:0,check:0,unfinished:0,installed:4,reclaimed:4,split:1,install:2,failed:2,restart:3};
+const PART={unlock:[0,1],wait:[0,0],space:[0,.08],copy:[.08,.6],check:[.6,.96],boot:[.96,1],ready:[1,1],undo:[0,0]};
+const locked=()=>R&&R.pc.bitlocker.status!==0;
+let lock=false,tick=0,R=null,total=1,used=0,min=0,max=0;
+const gb=n=>Math.floor(n/GiB);
+function fill(b,k,hd){[...b.children].forEach((c,i)=>{const n=i<k?(i===hd?'on hd':hd>=0&&i>=hd-3?'on t'+(hd-i):'on'):'';if(c.className!==n)c.className=n})}
+function show(v){
+  S.view=v;win.classList.toggle('compact-mark',v!=='wait'&&v!=='check');
+  $$('.view').forEach(e=>{e.hidden=e.dataset.v!==v});
+  $$('.st').forEach((b,i)=>{b.classList.toggle('done',i<STEP[v]);b.classList.toggle('cur',i===STEP[v])});
+  marks[0].sig='';
+}
+function disk(){
+  root.style.setProperty('--om',S.om/total);root.style.setProperty('--u',used/total*100+'%');
+  const n=$('.num');if(n!==document.activeElement)n.value=S.om;n.style.setProperty('--len',Math.max(1,n.value.length));
+  say('.js-used',put(L.used,used));say('.js-free',put(L.free,Math.max(0,total-used-S.om)));
+  const h=$('.hdl');h.setAttribute('aria-valuemin',min);h.setAttribute('aria-valuemax',max);h.setAttribute('aria-valuenow',S.om);h.setAttribute('aria-label','Omarchy, GB');
+  $('.js-install').disabled=!S.ack;
+}
+function dl(){
+  root.dataset.dl=DL.st;const k=Math.round(DL.p*NB),v=DL.st==='verify';
+  say('.dk-n',v?Math.floor(DL.p*100)+'%':(DL.p*(R?R.iso.size:0)/1e9).toFixed(2)+' / '+((R?R.iso.size:0)/1e9).toFixed(2)+' GB');
+  fill($('.js-dlb'),v?NB:k,v?Math.min(NB-1,Math.floor(DL.p*NB)):DL.st==='run'?k-1:-1);
+  $('.dk-b').disabled=v||S.view==='install';disk();
+}
+function setOm(v){S.om=Math.max(min,Math.min(max,Math.round(v)||min));disk()}
+function progress(step,value){
+  // With BitLocker on, decrypting is the first half of the bar.
+  const a=PART[step]||[0,0],q=a[0]+(a[1]-a[0])*value,p=!lock||step==='undo'?q:step==='unlock'?q/2:.5+q/2,k=Math.round(p*NB);
+  say('.js-ph',L.ph[step]||'');say('.js-eta',Math.floor(p*100)+'%');
+  const b=$('.js-inb');fill(b,k,k-1);b.setAttribute('aria-valuenow',Math.floor(p*100));
+}
+function wait(text){say('.spin',text);show('wait')}
+/* The last step. Only the firmware can turn Secure Boot off, so with it on the
+   restart goes there first. Coming back with it off, the install starts alone. */
+const settingsKey=()=>/^(hp|hewlett)/i.test(R.pc.model)?'F10':/^(asus|gigabyte|micro-star|msi|asrock|framework)/i.test(R.pc.model)?'F2 / Supr'.replace('Supr',es?'Supr':'Del'):'F2';
+function finale(){
+  const fw=R.pc.secureBoot,back=!!(R.pending&&R.pending.resume),stop=$('.js-stop'),go=$('.js-rb');clearInterval(tick);
+  say('.js-rt',fw?back?L.stillOn:L.fwTitle:L.readyTitle);
+  const steps=fw?[R.opensSettings?L.f1:put(L.f1key,settingsKey()),L.f2,L.f3]:[L.r1,L.r2,L.r3];say('.js-fw',put(L.fwWhy,settingsKey()));
+  $$('.todo li').forEach((e,i)=>{e.textContent=steps[i]});
+  $('.js-fw').hidden=$('.js-tip').hidden=!fw;go.textContent=fw?L.fwGo:L.restart;stop.dataset.go='undo';stop.textContent=L.undo;show('restart');
+  if(!back||fw)return;
+  let n=15;const count=()=>{go.textContent=put(L.soon,n);if(n--<=0)GO.restart()};
+  stop.dataset.go='stay';stop.textContent=L.stop;count();tick=setInterval(count,1000);
+}
+function why(r){
+  $('.why').replaceChildren(...r.blockers.map(c=>{
+    const [head,body]=L.why[c],li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span');
+    b.textContent=head;s.textContent=put(body,gb(r.max));li.append(b,s);
+    return li;
+  }));
+}
+const EV={
+  report(r){
+    R=r;total=gb(r.pc.c.next-r.pc.c.start);used=Math.ceil((r.pc.c.size-r.pc.c.free)/GiB);min=gb(r.min);max=gb(r.max);
+    S.om=Math.max(min,Math.min(max,S.om||Math.round((total-used)/2)));
+    say('.js-ver',r.iso.version+' · stable');say('.js-model',r.pc.model);say('.js-cfree',put(L.cfree,gb(r.pc.c.free)));
+    dl();
+    if(r.pending)return r.pending.installed?show('installed'):r.pending.ready?finale():show('unfinished');
+    if(r.blockers.length){why(r);show('blocked')}else show('check');
+    if(r.blockers.every(b=>b==='battery')&&DL.st==='idle'){DL.st='run';dl();api.goDownload()}
+  },
+  progress({step,value}){
+    if(step==='download'||step==='verify'){if(DL.st==='paused')return;DL.st=step==='verify'?'verify':'run';DL.p=value;dl()}
+    else progress(step,value);
+  },
+  paused(){DL.st='paused';dl()},
+  downloaded(){DL.st='done';DL.p=1;dl()},
+  done({job}){
+    if(job==='install'){DL.st='done';dl();finale()}
+    else if(job==='undo'&&R&&R.pending&&R.pending.installed)show('reclaimed');
+    else if(job==='undo'){location.hash='';DL.st='idle';DL.p=0;S.ack=false;$('.js-ack').checked=false;wait(L.looking);api.goInspect()}
+  },
+  failed({during,error,restored}){
+    if(during==='download'||during==='install'&&DL.st!=='done')DL.st='idle';
+    say('.js-failed',L.fail[during]);say('.js-failtext',restored===false?L.unfinishedText:L.failtext[during]||'');say('.err',error);dl();show('failed');
+  }
+};
+window.on=(event,data)=>EV[event](data);
+const GO={
+  split(){say('.js-terms',locked()?L.termsLock:L.terms);show('split');disk()},again(){wait(L.looking);api.goInspect()},
+  install(){
+    lock=locked();progress(lock?'unlock':DL.st==='done'?'space':'wait',0);show('install');
+    if(DL.st==='paused'){DL.st='run';api.goDownload()}
+    dl();api.goInstall(S.om);
+  },
+  restart(){clearInterval(tick);wait(L.busy.restart);api.goRestart()},stay(){R.pending.resume=false;finale()},
+  undo(){wait(L.busy.undo);api.goUndo()},
+  pause(){if(DL.st==='run'){DL.st='paused';dl();api.goPause()}else if(DL.st==='paused'){DL.st='run';dl();api.goDownload()}}
+};
+root.addEventListener('click',e=>{
+  if(e.target.closest('canvas'))return marks[0].replay(true);
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  if(b.dataset.th)theme(b.dataset.th);else if(b.dataset.go)GO[b.dataset.go]();
+});
+root.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.matches('.js-ack')){S.ack=t.checked;disk()}
+  else if(t.matches('.num')){t.value=t.value.replace(/\D/g,'');if(+t.value>=min&&+t.value<=max)setOm(+t.value)}
+});
+root.addEventListener('focusout',e=>{if(e.target.matches('.num')){setOm(+e.target.value||S.om);e.target.value=S.om}});
+root.addEventListener('pointerdown',e=>{
+  const bar=e.target.closest('.disk');if(!bar||e.button)return;e.preventDefault();
+  const mv=v=>{const r=bar.getBoundingClientRect();setOm((1-(v.clientX-r.left)/Math.max(1,r.width))*total)};
+  const up=()=>{bar.classList.remove('drag');bar.removeEventListener('pointermove',mv);bar.removeEventListener('pointerup',up);bar.removeEventListener('pointercancel',up)};
+  bar.setPointerCapture(e.pointerId);bar.classList.add('drag');
+  bar.addEventListener('pointermove',mv);bar.addEventListener('pointerup',up);bar.addEventListener('pointercancel',up);$('.hdl').focus({preventScroll:true});mv(e);
+});
+root.addEventListener('keydown',e=>{
+  const n=e.shiftKey?10:1,k=e.key;
+  if(e.target.matches('.hdl')){const v={ArrowLeft:S.om+n,ArrowUp:S.om+n,ArrowRight:S.om-n,ArrowDown:S.om-n,Home:min,End:max}[k];if(v!==undefined){e.preventDefault();setOm(v)}}
+  else if(e.target.matches('.num')&&k==='Enter')e.target.blur();
+});
+addEventListener('contextmenu',e=>{if(!e.target.closest('.err,.num'))e.preventDefault()});
+addEventListener('resize',()=>marks[0].fit());
+
+/* Opened in a plain browser there is no Windows behind the page: play a PC. */
+function pretend(){
+  const q=new URLSearchParams(location.search),later=(f,t)=>setTimeout(f,t);
+  const run=(step,ms,then)=>{let i=0;const t=setInterval(()=>{on('progress',{step,value:Math.min(1,++i/20)});if(i>=20){clearInterval(t);then()}},ms/20)};
+  return{
+    goInspect(){later(()=>on('report',{opensSettings:!q.has('key'),iso:{version:'4.6.3',size:6451640320},min:40*GiB,max:380*GiB,blockers:(q.get('block')||'').split(',').filter(Boolean),
+      pending:q.get('pending')?{ready:q.get('pending')==='ready',installed:q.get('pending')==='installed',resume:q.has('resume')}:undefined,
+      pc:{model:'Dell Inc. XPS 13',secureBoot:q.has('sb'),bitlocker:{status:q.has('bl')?1:0},c:{start:0,next:476*GiB,size:475*GiB,free:412*GiB}}}),300)},
+    goDownload(){run('download',2000,()=>run('verify',800,()=>on('downloaded')))},goPause(){},
+    goInstall(){
+      const rest=()=>run('space',600,()=>run('copy',1500,()=>run('check',1000,()=>run('boot',300,()=>on('done',{job:'install'})))));
+      if(q.has('bl'))run('unlock',2000,rest);else rest();
+    },
+    goUndo(){later(()=>on('done',{job:'undo'}),800)},goRestart(){}
+  };
+}
+const api=window.goInspect?window:pretend();
+theme('tokyo');show('wait');api.goInspect();
+let last=0;
+(function frame(now){if(now-last>=30){last=now;marks[0].draw(now)}requestAnimationFrame(frame)})(performance.now());
+})();
+</script>
+</body>
+</html>
