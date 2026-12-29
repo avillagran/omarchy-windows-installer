@@ -406,6 +406,8 @@ function theme(k){
     edge:mix(t.bg,t.tx,t.l?.18:.13),sheet:t.l?'#fffaf3':mix(t.bg,t.tx,.05),scrim:t.l?'rgba(70,60,90,.26)':'rgba(0,0,0,.46)'};
   for(const n in v)root.style.setProperty('--'+n,v[n]);
   root.style.colorScheme=t.l?'light':'dark';
+  document.body.style.background=t.bg;
+  if(window.goTheme)goTheme(parseInt(t.bg.slice(1),16),parseInt(t.tx.slice(1),16),!t.l);
   $$('.dots button',root).forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===k));
   marks.forEach(m=>{m.sig=''});
 }

@@ -276,7 +276,7 @@ func (a *app) install(gib int64) {
 
 // scaled turns a size at 100% into pixels at this screen's scale.
 func scaled(n int) int {
-	dpi, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("GetDpiForSystem").Call()
+	dpi, _, _ := user32.NewProc("GetDpiForSystem").Call()
 	return n * max(96, int(dpi)) / 96
 }
 
@@ -285,9 +285,14 @@ func window(resume bool) {
 		alert(text(err))
 		return
 	}
-	view := webview.NewWithOptions(webview.WebViewOptions{
-		DataPath: host.Dir() + `\webview`, AutoFocus: true,
-		WindowOptions: webview.WindowOptions{Title: "Omarchy Installer", Width: uint(scaled(960)), Height: uint(scaled(640)), IconId: 1, Center: true},
+	runtime.LockOSThread() // the window belongs to this thread
+	var view webview.WebView
+	border := &frame{}
+	border.opening(func() {
+		view = webview.NewWithOptions(webview.WebViewOptions{
+			DataPath: host.Dir() + `\webview`, AutoFocus: true,
+			WindowOptions: webview.WindowOptions{Title: "Omarchy Installer", Width: uint(scaled(960)), Height: uint(scaled(640)), IconId: 1, Center: true},
+		})
 	})
 	if view == nil {
 		alert("Omarchy Installer needs Microsoft Edge WebView2, which comes with Windows 11.\n\nInstall it from https://developer.microsoft.com/microsoft-edge/webview2 and open this again.")
@@ -301,6 +306,7 @@ func window(resume bool) {
 			panic(err)
 		}
 	}
+	bind("goTheme", border.paint)
 	bind("goInspect", a.inspect)
 	bind("goDownload", a.download)
 	bind("goPause", a.pause)
