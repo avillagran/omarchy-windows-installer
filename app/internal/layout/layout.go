@@ -84,6 +84,8 @@ func Make(d Disk, omarchy, staging int64) (Plan, error) {
 
 var linuxDisk = regexp.MustCompile(`^/dev/(nvme\d+n\d+|sd[a-z]|mmcblk\d+|disk/by-id/[A-Za-z0-9._-]+)$`)
 
+var languageCode = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z]{2})?$`)
+
 // Credentials holds the password the disk is encrypted with until the first
 // start, when Omarchy replaces it with the owner's. It is random and used once.
 func Credentials() ([]byte, error) {
@@ -92,10 +94,13 @@ func Credentials() ([]byte, error) {
 
 // Answers writes the Omarchy installer's own configuration file: install into
 // exactly the planned free space, and let the owner create their account and
-// disk password at the first start.
-func Answers(p Plan, linux string) ([]byte, error) {
+// disk password at the first start, in the given Omarchy language.
+func Answers(p Plan, linux, language string) ([]byte, error) {
 	if !linuxDisk.MatchString(linux) {
 		return nil, fmt.Errorf("unexpected disk name %q", linux)
+	}
+	if !languageCode.MatchString(language) {
+		return nil, fmt.Errorf("unexpected language %q", language)
 	}
 	type m = map[string]any
 	boot := p.OmarchyStart + bootSize
@@ -106,7 +111,7 @@ func Answers(p Plan, linux string) ([]byte, error) {
 		"bootloader_config": m{"bootloader": "Limine", "uki": false, "removable": false},
 		"custom_commands":   []string{},
 		"omarchy_install": m{
-			"input_method": "none", "input_xkb_layout": "", "language": "en",
+			"input_method": "none", "input_xkb_layout": "", "language": language,
 			"mode": "protected", "defer_provisioning": true, "target_mount": "/mnt",
 			"boot":    m{"esp_mount": "/boot", "esp_path": "/EFI/limine", "efi_binary": "limine_x64.efi", "enable_fallback": true},
 			"storage": m{"esp_device": nil, "root_device": nil, "root_mapper": nil, "luks_uuid": nil, "kernel": "linux-omarchy"},

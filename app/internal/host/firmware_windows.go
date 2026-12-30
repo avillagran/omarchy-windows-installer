@@ -68,9 +68,9 @@ func write(name string, data []byte) error {
 	return nil
 }
 
-// bootOnce adds an entry for file on the ESP and asks the firmware to start it
-// at the next boot only. BootOrder is left alone, so Windows stays the default.
-func bootOnce(esp efi.Partition, file string) (int, error) {
+// addBoot adds an entry for file on the ESP. BootOrder is left alone, so
+// Windows stays the default and nothing starts the entry by itself.
+func addBoot(esp efi.Partition, file string) (int, error) {
 	if err := allowFirmware(); err != nil {
 		return -1, err
 	}
@@ -99,10 +99,25 @@ func bootOnce(esp efi.Partition, file string) (int, error) {
 	if err != nil || efi.Description(back) != entryName {
 		return slot, fmt.Errorf("the firmware did not keep the boot entry (%v)", err)
 	}
-	return slot, write("BootNext", binary.LittleEndian.AppendUint16(nil, uint16(slot)))
+	return slot, nil
 }
 
-// forgetBoot removes the entry bootOnce made, if it is still that entry.
+// startOnce asks the firmware to start an entry at the next boot only, or
+// takes that back when slot is negative.
+func startOnce(slot int) error {
+	if err := allowFirmware(); err != nil {
+		return err
+	}
+	if slot >= 0 {
+		return write("BootNext", binary.LittleEndian.AppendUint16(nil, uint16(slot)))
+	}
+	if next, err := read("BootNext"); err != nil || next == nil {
+		return err
+	}
+	return write("BootNext", nil)
+}
+
+// forgetBoot removes the entry addBoot made, if it is still that entry.
 func forgetBoot(slot int) error {
 	if err := allowFirmware(); err != nil {
 		return err

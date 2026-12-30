@@ -18,6 +18,8 @@ $bitlocker = Try-Get {
   @{ status = [int]$s.ConversionStatus; percent = [int]$s.EncryptionPercentage }
 } @{ status = -1; percent = 0 }
 $internal = @(Get-Disk | Where-Object { $_.BusType -notin 'USB', 'SD', 'MMC', 'Virtual', 'File Backed Virtual', 'iSCSI' })
+# Card readers without a card have no size.
+$usb = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 0 })
 $controllers = @(Try-Get { Get-CimInstance Win32_PnPEntity -Filter "PNPClass='SCSIAdapter' OR PNPClass='HDC'" |
     ForEach-Object { @{ name = "$($_.Name)"; id = "$($_.PNPDeviceID)" } } } @())
 $battery = Try-Get { Get-CimInstance Win32_Battery | Select-Object -First 1 }
@@ -34,7 +36,7 @@ $system = Get-CimInstance Win32_ComputerSystem
   uefi         = $env:firmware_type -eq 'UEFI'
   disk         = [ordered]@{
     number = [int]$disk.Number; name = "$($disk.FriendlyName)"; size = [long]$disk.Size; bus = "$($disk.BusType)"
-    style = "$($disk.PartitionStyle)"; sector = [int]$disk.LogicalSectorSize; internalDisks = $internal.Count
+    style = "$($disk.PartitionStyle)"; sector = [int]$disk.LogicalSectorSize; internalDisks = $internal.Count; usbDisks = $usb.Count
     uniqueId = "$($disk.UniqueId)"; dynamic = [bool]($parts | Where-Object { $_.GptType -eq '{af9b60a0-1431-4f62-bc68-3311714a69ad}' })
   }
   c            = [ordered]@{

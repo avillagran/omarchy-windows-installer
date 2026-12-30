@@ -1,4 +1,4 @@
-// Package release finds, downloads and verifies the official Omarchy ISO.
+// Package release downloads and verifies the official Omarchy ISO.
 package release
 
 import (
@@ -14,8 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -26,93 +24,44 @@ var omarchyKey []byte
 
 const fingerprint = "40dfb630ff42bcffb047046cf0134ee680cac571"
 
-// Source is where releases come from; tests point it at a local server.
+//go:embed omarchy-4.6.3-x86.iso.sig
+var testedSignature []byte
+
+// Tested is the one image this version of the program installs. A later ISO
+// may start or read its answers in another way, and that would only show after
+// the disk was changed. Its checksum and signature are built in, so a program
+// that has the image needs no network.
+func Tested() ISO {
+	return ISO{Version: "4.6.3", Name: "omarchy-4.6.3-x86.iso", Size: 6451640320,
+		SHA256: "c96912857727a267c074d984a5a6c86a3aa0665dd790a410ac64c2bc88472272", Signature: testedSignature}
+}
+
+// Source is where images come from; tests point it at a local server.
 type Source struct {
-	Latest string
 	Base   string
 	Key    []byte
 	Client *http.Client
+	Stall  time.Duration // give up on a connection that sends nothing for this long
 }
 
-// Official is Omarchy's release feed and download host.
+// Official is Omarchy's download host.
 func Official() Source {
-	return Source{Latest: "https://github.com/omacom/omarchy/releases/latest",
-		Base: "https://iso.omarchy.org/", Key: omarchyKey, Client: http.DefaultClient}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return Source{Base: "https://iso.omarchy.org/", Key: omarchyKey, Client: &http.Client{Transport: transport}, Stall: time.Minute}
 }
 
 // ISO is one published image.
 type ISO struct {
-	Version string `json:"version"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	SHA256  string `json:"sha256"`
+	Version   string `json:"version"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
+	Signature []byte `json:"-"`
 }
 
-var (
-	versionPattern = regexp.MustCompile(`/tag/v?(\d+\.\d+\.\d+)$`)
-	sumPattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
-
-func (s Source) get(ctx context.Context, url string, limit int64) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	reply, err := s.Client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer reply.Body.Close()
-	if reply.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, reply.Status)
-	}
-	return io.ReadAll(io.LimitReader(reply.Body, limit))
-}
-
-// Find names the latest stable release and its published checksum.
-func (s Source) Find(ctx context.Context) (ISO, error) {
-	// The page redirects to the release. GitHub's API would say the same, but
-	// allows only 60 anonymous requests an hour for a whole network.
-	ask, err := http.NewRequestWithContext(ctx, http.MethodHead, s.Latest, nil)
-	if err != nil {
-		return ISO{}, err
-	}
-	still := *s.Client
-	still.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	where, err := still.Do(ask)
-	if err != nil {
-		return ISO{}, err
-	}
-	where.Body.Close()
-	match := versionPattern.FindStringSubmatch(where.Header.Get("Location"))
-	if match == nil {
-		return ISO{}, fmt.Errorf("%s does not name a release (%s)", s.Latest, where.Status)
-	}
-	iso := ISO{Version: match[1], Name: "omarchy-" + match[1] + "-x86.iso"}
-	sum, err := s.get(ctx, s.Base+iso.Name+".sha256", 4096)
-	if err != nil {
-		return ISO{}, err
-	}
-	fields := strings.Fields(string(sum))
-	if len(fields) == 0 || !sumPattern.MatchString(fields[0]) {
-		return ISO{}, errors.New("the published checksum is not readable")
-	}
-	iso.SHA256 = fields[0]
-	head, err := http.NewRequestWithContext(ctx, http.MethodHead, s.Base+iso.Name, nil)
-	if err != nil {
-		return ISO{}, err
-	}
-	reply, err := s.Client.Do(head)
-	if err != nil {
-		return ISO{}, err
-	}
-	reply.Body.Close()
-	if reply.StatusCode != http.StatusOK || reply.ContentLength <= 0 {
-		return ISO{}, fmt.Errorf("%s is not available: %s", iso.Name, reply.Status)
-	}
-	iso.Size = reply.ContentLength
-	return iso, nil
-}
+// ErrGone means the image was taken offline.
+var ErrGone = errors.New("the image is no longer online")
 
 // Progress reports bytes done out of the ISO's size.
 type Progress func(done, total int64)
@@ -139,7 +88,7 @@ func (s Source) Download(ctx context.Context, iso ISO, dir string, downloading, 
 			case <-time.After(time.Duration(try) * 2 * time.Second):
 			}
 		}
-		if err = s.fetch(ctx, iso, path, downloading); err == nil || ctx.Err() != nil {
+		if err = s.fetch(ctx, iso, path, downloading); err == nil || ctx.Err() != nil || errors.Is(err, ErrGone) {
 			break
 		}
 	}
@@ -171,6 +120,10 @@ func (s Source) fetch(ctx context.Context, iso ISO, path string, progress Progre
 		}
 		have, _ = file.Seek(0, io.SeekStart)
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := time.AfterFunc(s.Stall, func() { cancel(errors.New("the connection went quiet")) })
+	defer stalled.Stop()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Base+iso.Name, nil)
 	if err != nil {
 		return err
@@ -190,10 +143,21 @@ func (s Source) fetch(ctx context.Context, iso ISO, path string, progress Progre
 			return err
 		}
 		have, _ = file.Seek(0, io.SeekStart)
+	case reply.StatusCode == http.StatusNotFound || reply.StatusCode == http.StatusGone:
+		return ErrGone
 	default:
 		return fmt.Errorf("download: %s", reply.Status)
 	}
-	if _, err := io.Copy(file, &meter{io.LimitReader(reply.Body, iso.Size-have), have, iso.Size, progress}); err != nil {
+	alive := func(done, total int64) {
+		stalled.Reset(s.Stall)
+		if progress != nil {
+			progress(done, total)
+		}
+	}
+	if _, err := io.Copy(file, &meter{io.LimitReader(reply.Body, iso.Size-have), have, iso.Size, alive}); err != nil {
+		if why := context.Cause(ctx); why != nil {
+			return why
+		}
 		return err
 	}
 	if at, _ := file.Seek(0, io.SeekCurrent); at != iso.Size {
@@ -229,14 +193,10 @@ func (c canceler) Read(b []byte) (int, error) {
 	return c.Reader.Read(b)
 }
 
-// Verify checks a file against the published checksum and the signature made
+// Verify checks a file against the image's checksum and the signature made
 // with the Omarchy key built into this program.
 func (s Source) Verify(ctx context.Context, iso ISO, path string, progress Progress) error {
 	keys, err := openpgp.ReadKeyRing(bytes.NewReader(s.Key))
-	if err != nil {
-		return err
-	}
-	signature, err := s.get(ctx, s.Base+iso.Name+".sig", 64<<10)
 	if err != nil {
 		return err
 	}
@@ -247,14 +207,14 @@ func (s Source) Verify(ctx context.Context, iso ISO, path string, progress Progr
 	defer file.Close()
 	sum := sha256.New()
 	body := io.TeeReader(canceler{ctx, &meter{bufio.NewReaderSize(file, 4<<20), 0, iso.Size, progress}}, sum)
-	if _, err := openpgp.CheckDetachedSignature(keys, body, bytes.NewReader(signature), nil); err != nil {
+	if _, err := openpgp.CheckDetachedSignature(keys, body, bytes.NewReader(iso.Signature), nil); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return fmt.Errorf("the image is not signed by Omarchy: %w", err)
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != iso.SHA256 {
-		return errors.New("the image does not match its published checksum")
+		return errors.New("the image does not match its checksum")
 	}
 	return nil
 }

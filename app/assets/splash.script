@@ -5,9 +5,9 @@ Window.SetBackgroundBottomColor(0.101, 0.105, 0.149);
 
 logo.image = Image("logo.png");
 logo.sprite = Sprite(logo.image);
-title.image = Image.Text("@TITLE@", 0.75, 0.79, 0.96, 1, "Sans 18");
+title.image = @TITLE@;
 title.sprite = Sprite(title.image);
-note.image = Image.Text("@NOTE@", 0.55, 0.58, 0.72, 1, "Sans 13");
+note.image = @NOTE@;
 note.sprite = Sprite(note.image);
 
 # A row of blocks with a light running through it, like the installer's bar.

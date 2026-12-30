@@ -4,17 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/windows"
 
 	"omarchy-windows-installer/internal/efi"
 	"omarchy-windows-installer/internal/layout"
@@ -28,70 +24,18 @@ const (
 	stagingLabel = "cidata"
 )
 
-// Journal records each change before the next one is made, so that any of
-// them can be undone later, by another run of the program too.
-type Journal struct {
-	Disk         int    `json:"disk"`
-	WindowsGUID  string `json:"windowsGuid"`
-	WindowsSize  int64  `json:"windowsSize"` // before
-	Shrunk       bool   `json:"shrunk"`
-	StagingStart int64  `json:"stagingStart"`
-	StagingSize  int64  `json:"stagingSize"`
-	StagingGUID  string `json:"stagingGuid"`
-	ESPGUID      string `json:"espGuid"`
-	Loader       bool   `json:"loader"`
-	BootEntry    int    `json:"bootEntry"`
-	Ready        bool   `json:"ready"`
-	OmarchyStart int64  `json:"omarchyStart"`
-	OmarchyEnd   int64  `json:"omarchyEnd"`
-}
-
 func (r Report) espDevice() efi.Partition {
 	return efi.Partition{Number: uint32(r.ESP.Number), StartLBA: uint64(r.ESP.Start / r.Disk.Sector),
 		SizeLBA: uint64(r.ESP.Size / r.Disk.Sector), UniqueGUID: r.ESP.GUID}
 }
 
-// Dir is where the program keeps its journal and downloads.
-func Dir() string { return filepath.Join(os.Getenv("ProgramData"), "OmarchyInstaller") }
-
-func journalPath() string { return filepath.Join(Dir(), "journal.json") }
-
-func (j *Journal) save() error {
-	raw, err := json.MarshalIndent(j, "", "  ")
-	if err != nil {
-		return err
-	}
-	next := journalPath() + ".new"
-	file, err := os.Create(next)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(raw)
-	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(next, journalPath())
-}
-
-// Pending returns the journal of an earlier run, or nil.
-func Pending() (*Journal, error) {
-	raw, err := os.ReadFile(journalPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	j := &Journal{BootEntry: -1}
-	return j, json.Unmarshal(raw, j)
-}
-
 // Step names what is happening, with a fraction between 0 and 1.
 type Step func(name string, fraction float64)
 
-// Stage makes room, puts the verified ISO on its own partition, and sets the
-// next start to boot it. If anything fails it puts everything back.
-func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, files Files, language string, step Step) (err error) {
+// Stage makes room, puts the verified ISO on its own partition and gives the
+// firmware an entry for it. Nothing starts it until Restart. If anything fails
+// it puts everything back.
+func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, files Files, step Step) (err error) {
 	if len(files.Loader) == 0 || len(files.Config) == 0 {
 		return errors.New("this build has no boot files")
 	}
@@ -105,7 +49,7 @@ func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, fil
 	}
 	staging := layout.StagingSize(iso.Size)
 	if stop := r.Blockers(staging); len(stop) > 0 {
-		return fmt.Errorf("this PC is not ready: %v", stop)
+		return Stopped{stop}
 	}
 	if r.BitLocker.Status != 0 {
 		return errors.New("BitLocker is still on")
@@ -114,7 +58,7 @@ func Stage(ctx context.Context, iso release.ISO, path string, omarchy int64, fil
 	if err != nil {
 		return err
 	}
-	answers, err := layout.Answers(plan, r.LinuxDisk())
+	answers, err := layout.Answers(plan, r.LinuxDisk(), files.Language)
 	if err != nil {
 		return err
 	}
@@ -191,12 +135,15 @@ $v = $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel '%s' -Confirm:$fals
 	if err := copyChecked(ctx, path, volume+"omarchy.iso", iso, step); err != nil {
 		return fmt.Errorf("copying Omarchy: %w", err)
 	}
-	image, err := os.Open(path)
+	image, err := os.Open(volume + "omarchy.iso")
 	if err != nil {
 		return err
 	}
-	beside := splash(image, files, language)
+	beside, err := splash(image, files)
 	image.Close()
+	if err != nil {
+		return err
+	}
 	beside["user_configuration.json"], beside["user_credentials.json"], beside["defer-provisioning"] = answers, credentials, nil
 	for name, data := range beside {
 		if err := writeFile(volume+name, data); err != nil {
@@ -219,7 +166,7 @@ $v = $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel '%s' -Confirm:$fals
 	if err := writeFile(strings.TrimSuffix(esp, `\`)+setupFile, files.Loader); err != nil {
 		return err
 	}
-	slot, err := bootOnce(r.espDevice(), setupFile)
+	slot, err := addBoot(r.espDevice(), setupFile)
 	j.BootEntry = slot
 	if err != nil {
 		return errors.Join(err, j.save())
@@ -235,14 +182,18 @@ $v = $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel '%s' -Confirm:$fals
 
 // Restart starts the prepared install. With Secure Boot on it opens the
 // firmware settings on the way, the only place that can be turned off. Should
-// the firmware forget the one-time start, the program opens again in Windows.
-func Restart(ctx context.Context) error {
+// the firmware forget the one-time start, the program opens again in Windows,
+// where it may restart by itself (alone) once, and no more.
+func Restart(ctx context.Context, alone bool, language string) (err error) {
 	j, err := Pending()
 	if err != nil {
 		return err
 	}
 	if j == nil || !j.Ready {
 		return errors.New("nothing is prepared to install")
+	}
+	if alone && j.Retried {
+		return errors.New("the restart was already tried")
 	}
 	r, err := Inspect(ctx)
 	if err != nil {
@@ -251,11 +202,26 @@ func Restart(ctx context.Context) error {
 	if r.ESP == nil || r.ESP.GUID != j.ESPGUID {
 		return errors.New("the EFI partition is not the one that was prepared")
 	}
-	slot, err := bootOnce(r.espDevice(), setupFile)
+	if r.usbInTheWay() {
+		return Stopped{[]Blocker{USBDrive}}
+	}
+	slot, err := addBoot(r.espDevice(), setupFile)
 	if slot >= 0 {
 		j.BootEntry = slot
 	}
-	if err := errors.Join(err, j.save(), openAtLogon(ctx)); err != nil {
+	j.Retried = j.Retried || alone
+	if err := errors.Join(err, j.save()); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil { // no restart now, so a later one must not start it either
+			err = errors.Join(err, startOnce(-1), ForgetLogon(ctx))
+		}
+	}()
+	if err := openAtLogon(ctx, language); err != nil {
+		return err
+	}
+	if err := startOnce(slot); err != nil {
 		return err
 	}
 	return reboot(r.SecureBoot)
@@ -379,12 +345,6 @@ if ($%t) {
 	if err := errors.Join(problems...); err != nil {
 		return err
 	}
-	if self, err := os.Executable(); err == nil && strings.EqualFold(self, installedPath()) {
-		// A running program can't delete itself; Windows does it at the next start.
-		name, _ := windows.UTF16PtrFromString(self)
-		windows.MoveFileEx(name, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
-	} else {
-		os.Remove(installedPath())
-	}
+	dropInstalled()
 	return os.Remove(journalPath())
 }

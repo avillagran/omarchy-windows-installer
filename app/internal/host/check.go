@@ -3,6 +3,7 @@
 package host
 
 import (
+	"fmt"
 	"strings"
 
 	"omarchy-windows-installer/internal/layout"
@@ -34,6 +35,7 @@ type Report struct {
 		Style         string `json:"style"`
 		Sector        int64  `json:"sector"`
 		InternalDisks int    `json:"internalDisks"`
+		USBDisks      int    `json:"usbDisks"`
 		UniqueID      string `json:"uniqueId"`
 		Dynamic       bool   `json:"dynamic"`
 	} `json:"disk"`
@@ -107,7 +109,17 @@ const (
 	LittleMemory Blocker = "memory"
 	NoSpace      Blocker = "space"
 	OnBattery    Blocker = "battery"
+	USBDrive     Blocker = "usb"
 )
+
+// Stopped is the error for a PC that something stands in the way of.
+type Stopped struct{ By []Blocker }
+
+func (s Stopped) Error() string { return fmt.Sprintf("this PC is not ready: %v", s.By) }
+
+// usbInTheWay tells whether Linux could name a USB drive /dev/sda in place of
+// the internal disk. NVMe drives have names of their own.
+func (r Report) usbInTheWay() bool { return r.LinuxDisk() == "/dev/sda" && r.Disk.USBDisks > 0 }
 
 // Blockers lists what stands in the way. BitLocker and Secure Boot are not
 // among them: Unlock turns the first off, and Restart leads to the second.
@@ -126,6 +138,7 @@ func (r Report) Blockers(staging int64) []Blocker {
 	add(r.ESP == nil, NoESP)
 	add(r.Memory < 7*layout.GiB/2, LittleMemory)
 	add(layout.MaxOmarchy(r.Space(), staging) < layout.MinOmarchy, NoSpace)
+	add(r.usbInTheWay(), USBDrive)
 	add(!r.Online && r.Battery >= 0 && r.Battery < 50, OnBattery)
 	return list
 }

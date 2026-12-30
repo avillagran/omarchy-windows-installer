@@ -64,14 +64,15 @@ func TestRefusesWhatDoesNotFit(t *testing.T) {
 
 func TestAnswersNameThePlannedRangeAndHoldNoSecret(t *testing.T) {
 	p, _ := Make(laptop(), 100*GiB, 7*GiB)
-	raw, err := Answers(p, "/dev/nvme0n1")
+	raw, err := Answers(p, "/dev/nvme0n1", "pt-BR")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
 		Install struct {
-			Defer bool `json:"defer_provisioning"`
-			Plan  struct {
+			Defer    bool `json:"defer_provisioning"`
+			Language string
+			Plan     struct {
 				Disk      string
 				Label     bool  `json:"needs_mklabel"`
 				EfiStart  int64 `json:"efi_start_b"`
@@ -85,11 +86,11 @@ func TestAnswersNameThePlannedRangeAndHoldNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := got.Install.Plan
-	if !got.Install.Defer || f.Label || f.EfiStart != p.OmarchyStart || f.RootEnd != p.OmarchyEnd || f.EfiEnd >= f.RootStart {
+	if !got.Install.Defer || got.Install.Language != "pt-BR" || f.Label || f.EfiStart != p.OmarchyStart || f.RootEnd != p.OmarchyEnd || f.EfiEnd >= f.RootStart {
 		t.Fatalf("%+v", got)
 	}
 	for _, bad := range []string{"", "/dev/nvme0n1p3", "/dev/sda1", "/dev/disk/by-id/../sda"} {
-		if _, err := Answers(p, bad); err == nil {
+		if _, err := Answers(p, bad, "en"); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
 	}

@@ -7,8 +7,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// frame paints the window in the page's colors, title bar included.
-type frame struct{ window uintptr }
+// frame is the native window: its colors follow the page's, title bar
+// included, and it does not close while the disk is being changed.
+type frame struct {
+	window uintptr
+	before uintptr // the window's own message handler
+}
+
+const title = "Omarchy Installer"
 
 const firstColor = 0x1a1b26 // the page's first background, as RRGGBB
 
@@ -66,4 +72,53 @@ func (f *frame) opening(create func()) {
 	}), 0, uintptr(windows.GetCurrentThreadId()))
 	defer user32.NewProc("UnhookWindowsHookEx").Call(hook)
 	create()
+}
+
+// hold keeps the window open while busy says so, and Windows from shutting
+// down with reason on the screen. refused hears about each try to close.
+func (f *frame) hold(busy func() bool, reason string, refused func()) {
+	// Windows asks this program first, before it ends the page and the helpers
+	// this program runs: those would be gone even if the user then cancels.
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetProcessShutdownParameters").Call(0x3ff, 0)
+	call := user32.NewProc("CallWindowProcW")
+	why, _ := windows.UTF16PtrFromString(reason)
+	index := -4 // GWLP_WNDPROC
+	f.before, _, _ = user32.NewProc("SetWindowLongPtrW").Call(f.window, uintptr(index), windows.NewCallback(func(window, message, a, b uintptr) uintptr {
+		switch message {
+		case 0x10: // WM_CLOSE
+			if busy() {
+				refused()
+				return 0
+			}
+		case 0x11: // WM_QUERYENDSESSION
+			if busy() {
+				user32.NewProc("ShutdownBlockReasonCreate").Call(window, uintptr(unsafe.Pointer(why)))
+				refused()
+				return 0
+			}
+			user32.NewProc("ShutdownBlockReasonDestroy").Call(window)
+		}
+		result, _, _ := call.Call(f.before, window, message, a, b)
+		return result
+	}))
+}
+
+// alone makes this the only copy of the program that can change the disk. If
+// another one is open it comes to the front, and this one has to end. Version
+// 0.1.0 holds no lock, so its window counts too.
+func alone() bool {
+	class, _ := windows.UTF16PtrFromString("webview")
+	text, _ := windows.UTF16PtrFromString(title)
+	open, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(text)))
+	name, _ := windows.UTF16PtrFromString(`Global\OmarchyInstaller`)
+	if _, err := windows.CreateMutex(nil, false, name); err == nil && open == 0 {
+		return true // held until the program ends
+	}
+	if open != 0 {
+		if small, _, _ := user32.NewProc("IsIconic").Call(open); small != 0 {
+			user32.NewProc("ShowWindow").Call(open, 9) // SW_RESTORE
+		}
+		user32.NewProc("SetForegroundWindow").Call(open)
+	}
+	return false
 }

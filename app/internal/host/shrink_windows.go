@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/bits"
+	"os"
 	"time"
 	"unsafe"
 
@@ -12,14 +13,14 @@ import (
 
 // tail counts the clusters in use on C: from this byte to its end.
 func tail(from int64) (int64, error) {
-	name, _ := windows.UTF16PtrFromString(`\\.\C:`)
+	name, _ := windows.UTF16PtrFromString(`\\.\` + os.Getenv("SystemDrive"))
 	volume, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {
 		return 0, err
 	}
 	defer windows.CloseHandle(volume)
 	var perCluster, perSector, free, total uint32
-	root, _ := windows.UTF16PtrFromString(`C:\`)
+	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + `\`)
 	ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetDiskFreeSpaceW").Call(uintptr(unsafe.Pointer(root)),
 		uintptr(unsafe.Pointer(&perCluster)), uintptr(unsafe.Pointer(&perSector)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&total)))
 	if ok == 0 {

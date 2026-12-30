@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,7 @@ func TestBuiltInKeyIsOmarchys(t *testing.T) {
 	}
 }
 
-func serve(t *testing.T, body []byte, signed []byte) Source {
+func serve(t *testing.T, body []byte, signed []byte) (Source, ISO) {
 	t.Helper()
 	signer, err := openpgp.NewEntity("t", "", "t@example.com", nil)
 	if err != nil {
@@ -36,30 +37,51 @@ func serve(t *testing.T, body []byte, signed []byte) Source {
 	}
 	sum := sha256.Sum256(body)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/latest":
-			http.Redirect(w, r, "/releases/tag/v9.8.7", http.StatusFound)
-		case strings.HasSuffix(r.URL.Path, "9.8.7-x86.iso.sha256"):
-			w.Write([]byte(hex.EncodeToString(sum[:]) + "  x\n"))
-		case strings.HasSuffix(r.URL.Path, "9.8.7-x86.iso.sig"):
-			w.Write(signature.Bytes())
-		case strings.HasSuffix(r.URL.Path, "9.8.7-x86.iso"):
-			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
-		default:
+		if r.URL.Path != "/omarchy-9.8.7-x86.iso" {
 			http.NotFound(w, r)
+			return
 		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 	}))
 	t.Cleanup(server.Close)
-	return Source{Latest: server.URL + "/latest", Base: server.URL + "/", Key: key.Bytes(), Client: server.Client()}
+	return Source{Base: server.URL + "/", Key: key.Bytes(), Client: server.Client(), Stall: time.Minute},
+		ISO{Version: "9.8.7", Name: "omarchy-9.8.7-x86.iso", Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:]), Signature: signature.Bytes()}
+}
+
+func TestTheTestedImageIsComplete(t *testing.T) {
+	iso := Tested()
+	if iso.Name != "omarchy-"+iso.Version+"-x86.iso" || len(iso.SHA256) != 64 || iso.Size < 1<<30 || len(iso.Signature) == 0 {
+		t.Fatalf("%+v", iso)
+	}
+}
+
+func TestAnImageTakenOfflineIsNotRetried(t *testing.T) {
+	source, iso := serve(t, []byte("x"), []byte("x"))
+	iso.Name = "omarchy-1.0.0-x86.iso"
+	if _, err := source.Download(context.Background(), iso, t.TempDir(), nil, nil); !errors.Is(err, ErrGone) {
+		t.Fatal(err)
+	}
+}
+
+func TestAQuietConnectionIsDropped(t *testing.T) {
+	quiet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		w.Write([]byte("half "))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer quiet.Close()
+	source := Source{Base: quiet.URL + "/", Client: quiet.Client(), Stall: 50 * time.Millisecond}
+	err := source.fetch(context.Background(), ISO{Name: "x", Size: 10}, filepath.Join(t.TempDir(), "x"), nil)
+	if err == nil || !strings.Contains(err.Error(), "quiet") {
+		t.Fatal(err)
+	}
 }
 
 func TestDownloadResumesAndVerifies(t *testing.T) {
 	body := bytes.Repeat([]byte("omarchy "), 50000)
-	source, dir := serve(t, body, body), t.TempDir()
-	iso, err := source.Find(context.Background())
-	if err != nil || iso.Version != "9.8.7" || iso.Size != int64(len(body)) {
-		t.Fatalf("%+v %v", iso, err)
-	}
+	source, iso := serve(t, body, body)
+	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, iso.Name), body[:12345], 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +100,8 @@ func TestDownloadResumesAndVerifies(t *testing.T) {
 }
 
 func TestRefusesAnImageOmarchyDidNotSign(t *testing.T) {
-	source, dir := serve(t, []byte("tampered image"), []byte("the real image")), t.TempDir()
-	iso, _ := source.Find(context.Background())
+	source, iso := serve(t, []byte("tampered image"), []byte("the real image"))
+	dir := t.TempDir()
 	if _, err := source.Download(context.Background(), iso, dir, nil, nil); err == nil {
 		t.Fatal("accepted a bad signature")
 	}
@@ -90,8 +112,8 @@ func TestRefusesAnImageOmarchyDidNotSign(t *testing.T) {
 
 func TestRefusesADamagedImage(t *testing.T) {
 	body := []byte("the real image")
-	source, dir := serve(t, body, body), t.TempDir()
-	iso, _ := source.Find(context.Background())
+	source, iso := serve(t, body, body)
+	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, iso.Name), []byte("the reel image"), 0o644)
 	if _, err := source.Download(context.Background(), iso, dir, nil, nil); err == nil {
 		t.Fatal("accepted a damaged image")

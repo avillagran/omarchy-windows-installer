@@ -34,6 +34,7 @@ func TestEachProblemIsNamed(t *testing.T) {
 		LittleMemory: func(r *Report) { r.Memory = 2 * layout.GiB },
 		NoSpace:      func(r *Report) { r.C.Min = r.C.Size },
 		OnBattery:    func(r *Report) { r.Online, r.Battery = false, 30 },
+		USBDrive:     func(r *Report) { r.Disk.Bus, r.Disk.USBDisks = "SATA", 1 },
 	} {
 		r := ready()
 		spoil(&r)
@@ -43,6 +44,7 @@ func TestEachProblemIsNamed(t *testing.T) {
 	}
 	r := ready()
 	r.SecureBoot, r.BitLocker.Status = true, 1 // the program deals with these itself
+	r.Disk.USBDisks = 1                        // an NVMe drive keeps its name
 	if got := r.Blockers(7 * layout.GiB); len(got) != 0 {
 		t.Error(got)
 	}

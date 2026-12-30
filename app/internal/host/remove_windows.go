@@ -49,8 +49,9 @@ func FindOmarchy(r Report) (*Installed, error) {
 }
 
 // Remove deletes the installed Omarchy and gives its space to C:. Windows is
-// made the first thing to start before anything is deleted, and each part can
-// be done again, so an interrupted removal is finished by running it again.
+// made the first thing to start before anything is deleted. The removal is
+// recorded, and each part can be done again, so running it again finishes an
+// interrupted one.
 func Remove(ctx context.Context, step Step) error {
 	at := func(done float64) { step("remove", done) }
 	at(0)
@@ -62,8 +63,21 @@ func Remove(ctx context.Context, step Step) error {
 	if err != nil {
 		return err
 	}
-	if found == nil || r.ESP == nil {
+	if r.ESP == nil || !guid.MatchString(r.C.GUID) {
+		return errors.New("this Windows can't take the space back")
+	}
+	var record removal
+	if Removing(r, found) {
+		if _, err := load(removalPath(), &record); err != nil {
+			return err
+		}
+	} else if found == nil {
 		return errors.New("no Omarchy was found next to this Windows")
+	} else {
+		record = removal{Disk: r.Disk.Number, WindowsGUID: r.C.GUID, End: found.End}
+		for _, p := range found.Parts {
+			record.Parts = append(record.Parts, p.GUID)
+		}
 	}
 	at(0.3)
 	if err := forgetOmarchy(); err != nil {
@@ -77,15 +91,22 @@ func Remove(ctx context.Context, step Step) error {
 		return err
 	}
 	at(0.4)
-	slices.SortFunc(found.Parts, func(a, b Partition) int { return int((b.Start - a.Start) >> 20) }) // the system first
-	for i, p := range found.Parts {
+	if err := save(removalPath(), record); err != nil {
+		return err
+	}
+	var parts []Partition
+	if found != nil {
+		parts = found.Parts
+	}
+	slices.SortFunc(parts, func(a, b Partition) int { return int((b.Start - a.Start) >> 20) }) // the system first
+	for i, p := range parts {
 		if _, err := powershell(ctx, fmt.Sprintf(`
 $p = Get-Partition -DiskNumber %d | Where-Object Guid -eq '%s'
 if (-not $p -or $p.Offset -ne %d -or $p.Size -ne %d) { throw 'The disk changed meanwhile; nothing more was deleted.' }
 $p | Remove-Partition -Confirm:$false`, r.Disk.Number, p.GUID, p.Start, p.Size)); err != nil {
 			return fmt.Errorf("deleting Omarchy: %w", err)
 		}
-		at(0.4 + 0.3*float64(i+1)/float64(len(found.Parts)))
+		at(0.4 + 0.3*float64(i+1)/float64(len(parts)))
 	}
 	if err := Undo(ctx); err != nil { // the installer's own partition, if it is still there
 		return err
@@ -94,8 +115,11 @@ $p | Remove-Partition -Confirm:$false`, r.Disk.Number, p.GUID, p.Start, p.Size))
 	if _, err := powershell(ctx, fmt.Sprintf(`
 $c = Get-Partition -DiskNumber %d | Where-Object Guid -eq '%s'
 $size = [Math]::Min([long]($c | Get-PartitionSupportedSize).SizeMax, [long]%d - [long]$c.Offset)
-if ($size -gt $c.Size) { $c | Resize-Partition -Size $size }`, r.Disk.Number, r.C.GUID, found.End)); err != nil {
+if ($size -gt $c.Size) { $c | Resize-Partition -Size $size }`, r.Disk.Number, r.C.GUID, record.End)); err != nil {
 		return fmt.Errorf("giving the space back to Windows: %w", err)
+	}
+	if err := os.Remove(removalPath()); err != nil {
+		return err
 	}
 	at(1)
 	return nil
