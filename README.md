@@ -21,7 +21,7 @@ Opening the program again after the install offers to give the setup partition's
 
 ## The Omarchy version
 
-Each release of this program installs one Omarchy version, the one it was tested with: **4.6.3** for 0.1.1. A later ISO could start or read its answers in another way, and that would only show after the disk was changed. Omarchy updates itself once installed.
+Each release of this program installs one Omarchy version, the one it was tested with: **4.6.3** for 0.1.2. A later ISO could start or read its answers in another way, and that would only show after the disk was changed. Omarchy updates itself once installed.
 
 ## Languages
 

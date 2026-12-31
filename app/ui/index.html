@@ -81,7 +81,7 @@ html,body{margin:0;padding:0;background:transparent}
   transition:height .38s var(--suck),padding .38s var(--suck),opacity .24s ease .14s,transform .38s var(--suck),visibility 0s .38s}
 .dk-s{display:inline-grid;min-width:0;color:var(--tx2)}
 .dk-s>span,.dk-b>span{grid-area:1/1;visibility:hidden}
-.dk-s>span{overflow:hidden;text-overflow:ellipsis}
+.dk-s>span{overflow:hidden;text-overflow:ellipsis;line-height:1.5}
 #oma[data-dl=run] [data-s=run],#oma[data-dl=paused] [data-s=paused],#oma[data-dl=verify] .dk-s [data-s=verify],#oma[data-dl=done] .dk-s [data-s=verify],#oma[data-dl=verify] .dk-b [data-s=run],#oma[data-dl=done] .dk-b [data-s=run]{visibility:inherit}
 .dk-n{min-width:15ch;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .dk-b{display:inline-grid;padding:5px 0;border:0;background:none;color:var(--tx2);text-align:end;transition:color .15s,opacity .2s}
@@ -565,7 +565,7 @@ const EV={
   downloaded(){DL.st='done';DL.p=1;dl()},
   done({job}){
     if(job==='install'){DL.st='done';dl();finale()}
-    else if(job==='remove')GO.fresh();
+    else if(job==='remove')show('reclaimed'); // starting over would download Omarchy again
     else if(job==='undo'&&R&&R.pending&&R.pending.installed)show('reclaimed');
     else if(job==='undo'){location.hash='';DL.st='idle';DL.p=0;S.ack=false;$('.js-ack').checked=false;wait(L.looking);api.goInspect()}
   },
@@ -588,7 +588,6 @@ const GO={
   undo(){wait(L['ph.undo']);api.goUndo()},
   drop(){$('.js-sure').checked=false;$('.js-remove').disabled=true;say('.js-drops',put(L.drops,gb(R.omarchy.size)));show('drop')},
   remove(){progress('remove',0);show('install',STEP.drop);api.goRemove()},
-  fresh(){DL.st='idle';DL.p=0;S.ack=false;S.om=0;$('.js-ack').checked=false;GO.again()},
   pause(){if(DL.st==='run'){DL.st='paused';dl();api.goPause()}else if(DL.st==='paused'){DL.st='run';dl();api.goDownload()}}
 };
 root.addEventListener('click',e=>{
@@ -621,11 +620,11 @@ addEventListener('resize',()=>marks[0].fit());
 /* Served to a plain browser there is no Windows behind the page: play a PC.
    ?lang=de picks the language. */
 function pretend(){
-  let gone=false;const q=new URLSearchParams(location.search),later=(f,t)=>setTimeout(f,t);
+  const q=new URLSearchParams(location.search),later=(f,t)=>setTimeout(f,t);
   const run=(step,ms,then)=>{let i=0;const t=setInterval(()=>{on('progress',{step,value:Math.min(1,++i/20)});if(i>=20){clearInterval(t);then()}},ms/20)};
   return{
     goInspect(){later(()=>on('report',{opensSettings:!q.has('key'),iso:{version:'4.6.3',size:6451640320},min:40*GiB,max:380*GiB,blockers:(q.get('block')||'').split(',').filter(Boolean),
-      pending:q.get('pending')?{ready:q.get('pending')==='ready',installed:q.get('pending')==='installed',resume:q.has('resume'),retried:q.has('retried')}:undefined,omarchy:q.has('om')&&!gone?{size:90*GiB}:undefined,
+      pending:q.get('pending')?{ready:q.get('pending')==='ready',installed:q.get('pending')==='installed',resume:q.has('resume'),retried:q.has('retried')}:undefined,omarchy:q.has('om')?{size:90*GiB}:undefined,
       pc:{model:'Dell Inc. XPS 13',secureBoot:q.has('sb'),bitlocker:{status:q.has('bl')?1:0},c:{start:0,next:476*GiB,size:475*GiB,free:412*GiB}}}),300)},
     goDownload(){run('download',2000,()=>run('verify',800,()=>on('downloaded')))},goPause(){},
     goInstall(){
@@ -633,7 +632,7 @@ function pretend(){
       const rest=()=>run('look',500,()=>run('shrink',4000,()=>run('part',600,()=>run('copy',1500,()=>run('check',1000,()=>run('boot',300,()=>on('done',{job:'install'})))))));
       if(q.has('bl'))run('unlock',2000,rest);else rest();
     },
-    goRemove(){run('remove',3000,()=>{gone=true;on('done',{job:'remove'})})},
+    goRemove(){run('remove',3000,()=>on('done',{job:'remove'}))},
     goUndo(){later(()=>on('done',{job:'undo'}),800)},goRestart(){}
   };
 }
